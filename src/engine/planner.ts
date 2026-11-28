@@ -314,7 +314,7 @@ export interface FitResult {
 }
 
 /** Plan an verfügbare Minuten anpassen (T1–T8). Verändert die Eingabe nicht. */
-export function fitToTime(input: PlannedExercise[], minutes: number, opts: { generalWarmup?: boolean } = {}): FitResult {
+function fitCore(input: PlannedExercise[], minutes: number, opts: { generalWarmup?: boolean } = {}): FitResult {
   let ex = input.map((e) => ({ ...e, targets: [...e.targets] }));
   const decisions: PlanDecision[] = [];
   const gw = opts.generalWarmup ?? true;
@@ -393,6 +393,32 @@ export function fitToTime(input: PlannedExercise[], minutes: number, opts: { gen
   // T8
   log('PLAN_QUICK_EMOM', 'Zu wenig Zeit für schwere Sätze mit ausreichendem Aufwärmen: EMOM statt schwerer Sätze.');
   return { exercises: ex, decisions, needsEmom: true };
+}
+
+/**
+ * Plan an verfügbare Minuten anpassen (T1–T8) und danach Restzeit auffüllen (T9):
+ * gestrichene Übungen werden in Prioritätsreihenfolge mit reduzierten Sätzen
+ * (Sekundär 2, Zubehör 1) wieder aufgenommen, solange der Plan in die Zeit passt.
+ */
+export function fitToTime(input: PlannedExercise[], minutes: number, opts: { generalWarmup?: boolean } = {}): FitResult {
+  const r = fitCore(input, minutes, opts);
+  if (r.needsEmom) return r;
+  const gw = opts.generalWarmup ?? true;
+  const kept = new Set(r.exercises.map((e) => e.trackKey));
+  let ex = [...r.exercises];
+  const dropped = input.filter((e) => !kept.has(e.trackKey) && !e.optional).sort((a, b) => a.priority - b.priority);
+  const added: string[] = [];
+  for (const d of dropped) {
+    const sets = d.role === 'accessory' ? 1 : Math.min(2, d.sets);
+    const cand = { ...d, sets, minSets: Math.min(d.minSets, sets), targets: d.targets.slice(0, sets), superset: false };
+    const trial = [...ex, cand].sort((a, b) => input.indexOf(input.find((x) => x.trackKey === a.trackKey)!) - input.indexOf(input.find((x) => x.trackKey === b.trackKey)!));
+    if (estimateMinutes(trial, null, gw) <= minutes + 0.01) {
+      ex = trial;
+      added.push(`${label(getExercise(d.exerciseId))} ${sets}×`);
+    }
+  }
+  if (added.length) r.decisions.push({ reasonCodes: ['PLAN_BACKFILL'], message: `Restzeit genutzt: ${added.join(', ')}.` });
+  return { ...r, exercises: ex };
 }
 
 /** Kurzeinheit als EMOM zum Schwerpunkt des fälligen Templates. */

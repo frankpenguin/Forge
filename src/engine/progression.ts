@@ -5,7 +5,7 @@
  *  P0  Keine Daten                       → Template-Last, Ziel = Untergrenze, RIR 2–3   PROG_NO_DATA_CALIBRATE
  *  P1  Manuelle Ziellast aktiv           → diese Last, Ziel = Untergrenze               PROG_MANUAL_OVERRIDE
  *  P2  Schmerz in letzter Ausführung     → Last halten, Ziel = Untergrenze              PROG_PAIN_HOLD
- *  P3  Alle geplanten Sätze am oberen Ende:
+ *  P3  Alle geplanten Sätze am oberen Ende (oder P3': nur letzter Satz −1, zweimal in Folge bzw. mit RIR ≥ 1):
  *      a) letzter Satz RIR 0 und nicht schon bestätigt → halten                        PROG_CONFIRM_BEFORE_INCREASE
  *      b) Laststeigerung möglich und ≤ 7,5 % der Gesamtlast → +1 Schritt, Ziel = unten   PROG_LOAD_UP
  *      c) Schritt zu gross                → Wiederholungsbereich +2 erweitern           PROG_STEP_TOO_LARGE_EXTEND_REPS
@@ -131,7 +131,17 @@ export function nextTarget(input: ProgressionInput): TrackTarget {
 
   const plannedSets = last.plannedSets ?? n;
   const completedAll = reps.length >= Math.min(plannedSets, n);
-  const allAtTop = completedAll && reps.length >= n && reps.slice(0, n).every((r) => r >= repMax);
+  const strictTop = completedAll && reps.length >= n && reps.slice(0, n).every((r) => r >= repMax);
+  // P3' – nahezu oben: alle Sätze am oberen Ende ausser dem letzten (−1). Zählt als erreicht, wenn
+  // es zweimal in Folge gelingt oder der letzte Satz mit Reserve (RIR ≥ 1) endete.
+  const nearTop = (e: Exposure | undefined): boolean => {
+    if (!e || e.workLoad !== load) return false;
+    const r = e.sets.slice(0, n).map(amount);
+    return r.length >= n && r.slice(0, n - 1).every((x) => x >= repMax) && r[n - 1]! >= repMax - 1;
+  };
+  const lastSetRir = last.sets[Math.min(n, last.sets.length) - 1]?.rir ?? null;
+  const nearTopConfirmed = n >= 3 && repMax > repMin && completedAll && nearTop(last) && (nearTop(exps[1]) || (lastSetRir != null && lastSetRir >= 1));
+  const allAtTop = strictTop || nearTopConfirmed;
 
   // P4 – deutlich zu leicht
   const avg = reps.length ? reps.reduce((a, b) => a + b, 0) / reps.length : 0;

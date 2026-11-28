@@ -44,6 +44,7 @@ export const REASON_TEXT: Partial<Record<ReasonCode, string>> = {
   PLAN_DROP_SECONDARY: 'Übung gestrichen (Zeit)',
   PLAN_REDUCE_PRIMARY_SETS: 'Hauptübung auf Mindestsätze',
   PLAN_QUICK_EMOM: 'Wenig Zeit: EMOM statt schwerer Sätze',
+  PLAN_BACKFILL: 'Restzeit mit reduzierten Sätzen genutzt',
   PLAN_EQUIPMENT_SUBSTITUTE: 'Ersatz wegen Equipment',
   PLAN_EQUIPMENT_DROP: 'Übung entfällt (Equipment)',
   PLAN_READINESS_LOW: 'Tagesform tief: konservativ',

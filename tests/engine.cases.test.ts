@@ -87,6 +87,29 @@ describe('Fall B – Wiederholungsziel erreicht (5/5/5/5, ausreichende Reserve)'
   });
 });
 
+describe("Regel P3' – letzter Satz knapp darunter", () => {
+  it('5/5/5/4 zweimal in Folge → Steigerung (normale Ermüdung im letzten Satz blockiert nicht dauerhaft)', () => {
+    const h = emptyHistory();
+    addSession(h, { at: T0, templateId: 'push_a', specs: [{ ex: 'bench_press', range: [3, 5], load: 75, reps: [5, 5, 5, 4] }] });
+    expect(nextTarget({ prescription: benchPr, history: h, equipment: HOME_GYM }).load).toBe(75);
+    addSession(h, { at: T0 + 7 * DAY, templateId: 'push_a', specs: [{ ex: 'bench_press', range: [3, 5], load: 75, reps: [5, 5, 5, 4] }] });
+    const t = nextTarget({ prescription: benchPr, history: h, equipment: HOME_GYM });
+    expect(t.load).toBe(77.5);
+    expect(t.reasonCodes).toContain('PROG_LOAD_UP');
+  });
+  it('5/5/5/4 einmal, letzter Satz mit Reserve (RIR 1) → Steigerung', () => {
+    const h = emptyHistory();
+    addSession(h, { at: T0, templateId: 'push_a', specs: [{ ex: 'bench_press', range: [3, 5], load: 75, reps: [5, 5, 5, 4], rir: [2, 2, 1, 1] }] });
+    expect(nextTarget({ prescription: benchPr, history: h, equipment: HOME_GYM }).load).toBe(77.5);
+  });
+  it('5/5/4/4 → noch keine Steigerung', () => {
+    const h = emptyHistory();
+    addSession(h, { at: T0, templateId: 'push_a', specs: [{ ex: 'bench_press', range: [3, 5], load: 75, reps: [5, 5, 4, 4] }] });
+    addSession(h, { at: T0 + 7 * DAY, templateId: 'push_a', specs: [{ ex: 'bench_press', range: [3, 5], load: 75, reps: [5, 5, 4, 4] }] });
+    expect(nextTarget({ prescription: benchPr, history: h, equipment: HOME_GYM }).load).toBe(75);
+  });
+});
+
 describe('Fall C – normale Satzermüdung (Dips +20 kg, 8/8/8/6)', () => {
   it('kein Gewichtsabbau; nächstes Ziel 8/8/8/8 bei +20 kg', () => {
     const h = historyWithVerifiedLog();
@@ -205,6 +228,12 @@ describe('Fall G – Zeitmangel', () => {
     expect(r.plan.exercises[0]!.sets).toBeGreaterThanOrEqual(3);
     const remainingMinutes = r.plan.estimatedMinutes;
     expect(remainingMinutes).toBeLessThanOrEqual(10.01);
+  });
+  it('Restzeit wird mit reduzierten Sätzen genutzt (Ganzkörper B, 20 min)', () => {
+    const h = historyWithVerifiedLog();
+    const plan = planSession({ now: T0 + DAY, history: h, profile: PROFILE, equipment: HOME_GYM, minutes: 20, mode: 'auto', templateId: 'fb_b' });
+    expect(plan.exercises.length).toBeGreaterThan(1);
+    expect(plan.estimatedMinutes).toBeLessThanOrEqual(20);
   });
   it('alle Templates passen nach Anpassung in 45 min', () => {
     const h = historyWithVerifiedLog();

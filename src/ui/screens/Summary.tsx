@@ -68,7 +68,7 @@ export function Summary({ w }: { w: WorkoutState }) {
                 </span>
               ))}
             </div>
-            {x.status === 'stopped' && <p class="small" style="color:var(--danger)">Wegen Beschwerden gestoppt. Nächstes Mal keine Steigerung.</p>}
+            {x.status === 'stopped' && (sets.some((st) => st.flags.includes('pain')) || w.sets.some((st) => st.exerciseIndex === i && st.flags.includes('pain')) ? <p class="small" style="color:var(--danger)">Wegen Beschwerden gestoppt. Nächstes Mal keine Steigerung.</p> : <p class="small muted">Aus Zeitgründen gekürzt.</p>)}
           </div>
         );
       })}

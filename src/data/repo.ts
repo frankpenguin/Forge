@@ -19,8 +19,18 @@ let queue: Promise<unknown> = Promise.resolve();
  * Der Parameter `_state` dient nur der Lesbarkeit an der Aufrufstelle.
  */
 export function dispatch(_state: WorkoutState | null, events: WorkoutEvent[]): Promise<WorkoutState | null> {
-  const run = async (): Promise<WorkoutState | null> => {
-    if (events.length === 0) return _state;
+  return dispatchDetailed(_state, events).then((r) => r.state);
+}
+
+export interface DispatchResult {
+  state: WorkoutState | null;
+  /** Ereignisse ohne Wirkung (z. B. Satz nach Trainingsende, Doppeltipp) – nicht gespeichert */
+  rejected: WorkoutEvent[];
+}
+
+export function dispatchDetailed(_state: WorkoutState | null, events: WorkoutEvent[]): Promise<DispatchResult> {
+  const run = async (): Promise<DispatchResult> => {
+    if (events.length === 0) return { state: _state, rejected: [] };
     const d = db();
     const sessionId = events[0]!.sessionId;
     return d.transaction('rw', [d.events, d.sessions, d.sets, d.decisions, d.emomRuns], async () => {
@@ -30,17 +40,21 @@ export function dispatch(_state: WorkoutState | null, events: WorkoutEvent[]): P
       for (const r of stored) st = reduce(st, r.event);
       let seq = stored.length ? stored[stored.length - 1]!.seq : 0;
       let changed = false;
+      const rejected: WorkoutEvent[] = [];
       for (const e of events) {
         if (e.sessionId !== sessionId) throw new Error('Ereignisse verschiedener Einheiten in einem Aufruf');
         if (stored.some((r) => r.id === e.id) || (await d.events.get(e.id))) continue; // Duplikatschutz
         const next = reduce(st, e);
-        if (next === st) continue; // Ereignis ohne Wirkung nicht speichern
+        if (next === st) {
+          rejected.push(e); // Ereignis ohne Wirkung nicht speichern
+          continue;
+        }
         await d.events.add({ id: e.id, sessionId, at: e.at, seq: ++seq, event: e });
         st = next;
         changed = true;
       }
       if (st && changed) await materialize(st);
-      return st;
+      return { state: st, rejected };
     });
   };
   const p = queue.then(run, run);

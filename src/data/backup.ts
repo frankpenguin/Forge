@@ -79,6 +79,7 @@ export async function importBackup(json: string, mode: 'merge' | 'replace'): Pro
   }
   if (b.format !== BACKUP_FORMAT) return { ok: false, error: 'Keine FORGE-Sicherung.', added: 0, skipped: 0, conflicts: 0 };
   if (b.formatVersion > BACKUP_FORMAT_VERSION || b.schemaVersion > SCHEMA_VERSION) return { ok: false, error: 'Sicherung stammt aus einer neueren App-Version. Bitte App aktualisieren.', added: 0, skipped: 0, conflicts: 0 };
+  if (!b.data || typeof b.data !== 'object' || TABLES.some((t) => b.data[t] != null && !Array.isArray(b.data[t]))) return { ok: false, error: 'Sicherung unvollständig oder beschädigt.', added: 0, skipped: 0, conflicts: 0 };
   if ((await sha256(stable(b.data))) !== b.checksum) return { ok: false, error: 'Prüfsumme stimmt nicht: Datei beschädigt oder verändert.', added: 0, skipped: 0, conflicts: 0 };
   const bad = (b.data.sets ?? []).filter((s) => !validSet(s)).length + (b.data.sessions ?? []).filter((s) => !validSession(s)).length;
   if (bad > 0) return { ok: false, error: `${bad} ungültige Datensätze. Import abgebrochen, nichts verändert.`, added: 0, skipped: 0, conflicts: 0 };

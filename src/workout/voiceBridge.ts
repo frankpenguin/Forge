@@ -41,6 +41,8 @@ export function applyCommand(s: WorkoutState, r: ParseResult, c: A.ActionCtx, pe
   } else if (cmd.kind === 'deny') {
     return { events: [], speak: 'Verworfen. Bitte nochmals sagen oder antippen.', pending: null };
   } else if (r.needsConfirmation) {
+    // Ohne Wiederholungen gibt es nichts zu bestätigen: nachfragen, aber nicht "Ja" anbieten
+    if (cmd.kind === 'log_set' && cmd.reps == null && cmd.seconds == null) return { events: [], speak: r.question ?? 'Wie viele Wiederholungen?', pending: null };
     return { events: [], speak: r.question ?? 'Richtig?', pending: cmd };
   }
   return execute(s, cmd, c);

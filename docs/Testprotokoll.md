@@ -4,8 +4,8 @@ Stand 28.11.2026 · Engine `engine-1.0.0` · alle Tests automatisiert und reprod
 
 ```
 npm install
-npm test        # 98 Tests: Engine, Simulation, Sprache, Daten
-npm run e2e     # Build + Browser-Test inkl. Flugmodus (21 Prüfungen)
+npm test        # 125 Tests: Engine, Simulation, Sprache, Daten, Regressionen
+npm run e2e     # Build + Browser-Test inkl. Flugmodus (22 Prüfungen)
 ```
 
 ## Ergebnis auf einen Blick
@@ -13,11 +13,11 @@ npm run e2e     # Build + Browser-Test inkl. Flugmodus (21 Prüfungen)
 | Bereich | Ergebnis |
 |---|---|
 | Pflichtfälle A–O (Handoff §21, Phase 1) | **alle bestanden** |
-| Unit- und Integrationstests | **98 / 98 bestanden** |
+| Unit- und Integrationstests | **125 / 125 bestanden** (inkl. 27 Regressionstests aus der unabhängigen Prüfung) |
 | Simulation 40 Verläufe × 12 Wochen | **0 Regelverletzungen**, 76 % der Arbeitssätze im Zielbereich |
 | Sprachkorpus (155 Äusserungen) | **100 %** |
 | Generierte Kontrollmenge (2'400 Varianten) | **≥ 99 %** |
-| End-to-End im Browser | **21 / 21**, keine JavaScript-Fehler |
+| End-to-End im Browser | **22 / 22**, keine JavaScript-Fehler |
 | Gerätetest iPhone (Phase 0) | **offen**, siehe `Geraetetest-Phase0.md` |
 
 ## Pflichtfälle
@@ -73,6 +73,26 @@ Gefunden und behoben:
 3. Im Flugmodus wurden gecachte Module wegen `Vary`-Header nicht gefunden.
 4. Rückfragen waren nach einer UI-Änderung nur hörbar → feste Ja/Nein-Karte.
 5. Sprachparser: Dezimalkomma ging verloren («77,5»), «zwölf» wurde als «1 2» gelesen, «stimmt nicht» als Bestätigung, «Pause überspringen» als «Übung überspringen».
+
+## Unabhängige Code-Prüfung
+
+Eine zweite, unabhängige Prüfung hat den Code ohne Kenntnis meiner Annahmen gelesen und Fehler mit eigenen Tests reproduziert. Alle bestätigten Befunde sind behoben; jeder hat einen Regressionstest in `tests/review.test.ts`.
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| 1 | kritisch | Doppeltipp speicherte denselben Satz zweimal (auch EMOM-Runden) | Satzplatz und EMOM-Intervall dürfen nur einmal belegt werden; UI verwirft Eingaben während des Speicherns; ±Gewicht als Delta |
+| 2 | kritisch | Korrektur oder Rückgängig liess eine durch einen Tippfehler ausgelöste Steigerung bestehen | Übungszustand wird nach Korrektur, Löschen und RIR-Nachtrag aus den verbleibenden Sätzen neu berechnet |
+| 3 | kritisch | Mit groben Scheiben (nur 10er) war ein Lastsprung von +50 % möglich | Schritte > 25 % werden nie automatisch gemacht; Last halten, kleinere Scheiben empfehlen |
+| 4 | kritisch | «passt nicht», «stimmt überhaupt nicht», «ja aber sieben» wurden als Bestätigung gelesen | Verneinung wird zuerst geprüft; bestätigt wird nur eine reine Zustimmung |
+| 5 | hoch | «zwei mehr wären gegangen» änderte das Gewicht; «keine Schmerzen» stoppte die Übung; mehrdeutige Zahlenpaare wurden still gespeichert; «noch einer» ergab einen 1-Wdh.-Satz | Verneinte Beschwerden ignoriert; RIR vor Gewichtsänderung; Rückfrage bei Mehrdeutigkeit und unplausibel tiefer Zahl |
+| 6 | hoch | Rückfrage ohne Wiederholungszahl liess sich mit «Ja» bestätigen | Nachfrage ohne Ja-Option; Sätze ohne Wiederholungen werden nie gespeichert |
+| 7 | hoch | Beim Kürzen konnten Sätze einer gestrichenen Übung einer anderen zugeordnet werden | Zuordnung über die Progressionsspur; Übungen mit Sätzen bleiben als gekürzt erhalten |
+| 8 | hoch | RIR-Antwort änderte die Empfehlung nicht | siehe 2 |
+| 9 | hoch | Rückgängig bei EMOM blieb in der EMOM-Historie | Ergebnis wird mitgelöscht bzw. korrigiert |
+| 10 | hoch | «Erfasst» wurde auch angesagt, wenn der Satz nicht gespeichert wurde (z. B. Training anderswo beendet) | Speicherschicht meldet abgewiesene Ereignisse; die App zeigt dann einen Hinweis statt einer Bestätigung |
+| – | gering | Symptom-Flag beendete die Einheit nicht; Satzzähler nach Kürzen; Backup mit kaputter Struktur warf eine Ausnahme | behoben |
+
+Bekannt und bewusst belassen: Bearbeitungen abgeschlossener Einheiten in «Entwicklung» schreiben direkt in die Sätze und nicht ins Ereignisprotokoll. Da abgeschlossene Einheiten nie neu abgespielt werden, geht dabei nichts verloren.
 
 ## End-to-End
 Siehe `docs/generated/e2e.md`. Gemessen im Browser:

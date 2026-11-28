@@ -21,7 +21,9 @@ export type WorkoutEvent = { id: string; sessionId: string; at: number } & (
   | { type: 'SET_CORRECTED'; setId: string; patch: Partial<Pick<SetRecord, 'reps' | 'seconds' | 'load' | 'rir' | 'flags' | 'note'>> }
   | { type: 'SET_DELETED'; setId: string }
   | { type: 'RIR_ADDED'; setId: string; rir: number }
-  | { type: 'LOAD_CHANGED'; exerciseIndex: number; load: number; reason: 'user' | 'voice' }
+  | { type: 'LOAD_CHANGED'; exerciseIndex: number; load: number; delta?: number; reason: 'user' | 'voice' }
+  /** Übungszustand nach Korrektur/Löschen/RIR neu berechnet (Engine erneut angewandt) */
+  | { type: 'EXERCISE_STATE_SET'; exerciseIndex: number; load: number | null; targets: number[]; intraIncreases: number; restExtended: boolean }
   | { type: 'EXERCISE_SKIPPED'; exerciseIndex: number }
   | { type: 'EXERCISE_REPLACED'; exerciseIndex: number; exercise: PlannedExercise }
   | { type: 'EXERCISE_SELECTED'; exerciseIndex: number }
@@ -125,6 +127,10 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
   switch (e.type) {
     case 'SET_LOGGED': {
       if (s.sets.some((x) => x.id === e.set.id)) return state;
+      // Doppeltipp-Schutz: derselbe Arbeitssatz-Platz darf nur einmal belegt werden
+      if (e.set.type === 'work' && s.sets.some((x) => x.type === 'work' && x.exerciseIndex === e.set.exerciseIndex && x.setNumber === e.set.setNumber)) return state;
+      // Dropsatz: nur einmal pro Hauptsatz innerhalb von 3 s (Doppeltipp)
+      if (e.set.type === 'drop' && s.sets.some((x) => x.type === 'drop' && x.parentSetId === e.set.parentSetId && Math.abs(x.timestamp - e.set.timestamp) < 3000)) return state;
       s.sets = [...s.sets, e.set];
       if (e.set.flags.includes('pain')) s.painToday = true;
       if (e.decision) {
@@ -151,13 +157,23 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
       }
       return s;
     }
-    case 'SET_CORRECTED':
+    case 'SET_CORRECTED': {
+      const target = s.sets.find((x) => x.id === e.setId);
+      if (!target) return state;
       s.sets = s.sets.map((x) => (x.id === e.setId ? { ...x, ...e.patch, quality: 'measured' } : x));
       if (e.patch.flags?.includes('pain')) s.painToday = true;
+      if (target.type === 'emom' && s.emom && e.patch.reps != null) {
+        s.emom = { ...s.emom, results: s.emom.results.map((r) => (r.interval === target.emomRound ? { ...r, reps: e.patch.reps! } : r)) };
+      }
       return s;
+    }
     case 'SET_DELETED': {
       const del = s.sets.find((x) => x.id === e.setId);
+      if (!del) return state;
       s.sets = s.sets.filter((x) => x.id !== e.setId && x.parentSetId !== e.setId);
+      if (del.type === 'emom' && s.emom) {
+        s.emom = { ...s.emom, results: s.emom.results.filter((r) => r.interval !== del.emomRound), finished: false };
+      }
       if (del && del.type === 'work') {
         const ex = s.exercises[del.exerciseIndex];
         if (ex && ex.status === 'done') {
@@ -175,7 +191,17 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
       return s;
     case 'LOAD_CHANGED': {
       const ex = s.exercises[e.exerciseIndex];
-      if (ex) ex.load = e.load;
+      if (!ex) return state;
+      ex.load = e.delta != null ? Math.max(0, Math.round(((ex.load ?? 0) + e.delta) * 100) / 100) : e.load;
+      return s;
+    }
+    case 'EXERCISE_STATE_SET': {
+      const ex = s.exercises[e.exerciseIndex];
+      if (!ex) return state;
+      ex.load = e.load;
+      ex.targets = e.targets;
+      ex.intraIncreases = e.intraIncreases;
+      ex.restExtended = e.restExtended;
       return s;
     }
     case 'EXERCISE_SKIPPED':
@@ -217,7 +243,12 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
       return s;
     case 'PLAN_REPLANNED': {
       // erledigte Übungen behalten, Rest aus neuem Plan übernehmen
-      const done = s.exercises.filter((x) => x.status === 'done' || x.status === 'skipped' || x.status === 'stopped');
+      // Übungen mit erfassten Sätzen, die im neuen Plan fehlen, bleiben als gestoppt (gekürzt) erhalten
+      const newKeys = new Set(e.plan.exercises.map((p) => p.trackKey));
+      const hasSets = (i: number) => s.sets.some((x) => x.type === 'work' && x.exerciseIndex === i);
+      const done = s.exercises
+        .map((x, i) => (x.status === 'done' || x.status === 'skipped' || x.status === 'stopped' ? x : hasSets(i) && !newKeys.has(x.plan.trackKey) ? { ...x, status: 'stopped' as const } : null))
+        .filter((x): x is ExerciseState => x != null);
       const doneKeys = new Set(done.map((d) => d.plan.trackKey));
       const remaining = e.plan.exercises.filter((p) => !doneKeys.has(p.trackKey));
       const existing = new Map(s.exercises.map((x) => [x.plan.trackKey, x]));
@@ -229,12 +260,12 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
         }),
       ];
       // Satz-Indizes der bereits erfassten Sätze an neue Positionen anpassen
-      const idxMap = new Map<number, number>();
-      s.exercises.forEach((x, oldIdx) => {
-        const ni = rebuilt.findIndex((r) => r.plan.trackKey === x.plan.trackKey);
-        if (ni >= 0) idxMap.set(oldIdx, ni);
+      // Sätze über die Progressionsspur zuordnen (nie über die alte Position)
+      s.sets = s.sets.map((x) => {
+        if (x.type === 'emom') return x;
+        const ni = rebuilt.findIndex((r) => r.plan.trackKey === x.trackKey);
+        return ni >= 0 ? { ...x, exerciseIndex: ni } : x;
       });
-      s.sets = s.sets.map((x) => ({ ...x, exerciseIndex: idxMap.get(x.exerciseIndex) ?? x.exerciseIndex }));
       s.exercises = rebuilt;
       s.plan = { ...e.plan, exercises: rebuilt.map((r) => r.plan) };
       s.current = firstOpen(s.exercises, 0);
@@ -247,7 +278,7 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
       if (s.emom && s.emom.startedAt == null) s.emom = { ...s.emom, startedAt: e.at };
       return s;
     case 'EMOM_ROUND_LOGGED':
-      if (!s.emom || s.sets.some((x) => x.id === e.set.id)) return state;
+      if (!s.emom || s.sets.some((x) => x.id === e.set.id) || s.emom.results.some((r) => r.interval === e.result.interval)) return state;
       s.emom = { ...s.emom, results: [...s.emom.results, e.result], slotTargets: e.slotTargets, finished: s.emom.finished || e.stop };
       s.sets = [...s.sets, e.set];
       s.lastMessage = e.message;

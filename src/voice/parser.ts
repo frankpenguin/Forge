@@ -87,18 +87,26 @@ export function parse(raw: string, ctx: VoiceContext): ParseResult {
   if (!t) return result({ kind: 'unknown' }, 'low', n, 'Nicht verstanden. Bitte wiederholen oder antippen.');
 
   // ---------- Sicherheit ----------
-  if (/(schwindel|schwindlig|übel|uebel|schlecht geworden|mir ist schlecht|brustschmerz|stechen in der brust|herzrasen|herzstolpern|schwarz vor (den )?augen|ohnmacht|kollabier)/.test(t)) {
+  // Verneinte Beschwerden ("keine Schmerzen", "schmerzfrei", "nicht übel") sind keine Meldung
+  const ts = t
+    .replace(/(keine?n?|kein|ohne|nicht|null)\s+(\p{L}+\s+)?(schmerz\p{L}*|weh|übel|uebel|schwindel\p{L}*|schwindlig|probleme?)/gu, ' ')
+    .replace(/schmerzfrei|beschwerdefrei|tut nicht weh|alles gut|alles ok/g, ' ');
+  if (/(schwindel|schwindlig|übel|uebel|schlecht geworden|mir ist schlecht|brustschmerz|stechen in der brust|herzrasen|herzstolpern|schwarz vor (den )?augen|ohnmacht|kollabier)/.test(ts)) {
     return result({ kind: 'symptom' }, 'high', n);
   }
-  if (/(schmerz|tut weh|weh getan|zwickt|zieht stark|sticht|stechend|verletz|verrissen|gezerrt|knackt und tut)/.test(t)) {
-    const loc = BODY_PARTS.find((b) => t.includes(b)) ?? null;
+  if (/(schmerz|tut weh|weh getan|zwickt|zieht stark|sticht|stechend|verletz|verrissen|gezerrt|knackt und tut)/.test(ts)) {
+    const loc = BODY_PARTS.find((b) => ts.includes(b)) ?? null;
     return result({ kind: 'pain', location: loc ? loc.replace('ellenbogen', 'ellbogen').replace('ruecken', 'rücken').replace('huefte', 'hüfte') : null }, 'high', n);
   }
 
   // ---------- Bestätigung ----------
   if (ctx.phase === 'await_confirm') {
-    if (/^(nein|falsch|stimmt nicht|nicht richtig|no|nö)(?![\p{L}])|stimmt nicht|nicht richtig/u.test(t)) return result({ kind: 'deny' }, 'high', n);
-    if (/^(ja|jawohl|genau|stimmt|richtig|korrekt|passt|jep|yes|bestätigen)(?![\p{L}])/u.test(t) || /^(ok|okay)$/.test(n)) return result({ kind: 'confirm' }, 'high', n);
+    if (/(?<![\p{L}])(nein|nicht|falsch|aber|nö|no|stopp|abbrechen|verwerfen)(?![\p{L}])/u.test(n)) {
+      // "nein, sieben" → Korrektur als neue Eingabe statt Bestätigung
+      if (!/\d/.test(t)) return result({ kind: 'deny' }, 'high', n);
+    } else if (/^((ja|jawohl|genau|stimmt|richtig|korrekt|passt|jep|yes|bestätigen|ok|okay|so ist es|exakt)\s*,?\s*)+$/u.test(n)) {
+      return result({ kind: 'confirm' }, 'high', n);
+    }
   }
 
   // ---------- Steuerbefehle ----------
@@ -138,7 +146,8 @@ export function parse(raw: string, ctx: VoiceContext): ParseResult {
   // ---------- Gewicht ----------
   if (/(gewicht|last)\s*(bleibt|lassen|gleich|halten)|gleiches gewicht|gleich schwer|gewicht beibehalten|bleib\w* (beim|bei dem) gewicht/.test(t) && !/\bwdh\b/.test(t)) return result({ kind: 'keep_weight' }, 'high', n);
   const adj = new RegExp(`${NUM}\\s*(?:kilo)?\\s*(weniger|leichter|runter|abziehen|ab|mehr|schwerer|drauf|rauf|dazu|hoch)`).exec(t);
-  if (adj && !/\bwdh\b/.test(t)) {
+  const looksLikeSet = new RegExp(`^${NUM}\\s*(?:wdh\\s*)?(?:mit|bei|x|mal)\\b`).test(t);
+  if (adj && !/\bwdh\b/.test(t) && !/(gegangen|drin|reserve|tank|übrig|möglich)/.test(t) && !looksLikeSet) {
     const sign = /weniger|leichter|runter|abziehen|ab/.test(adj[2]!) ? -1 : 1;
     return result({ kind: 'adjust_weight', delta: sign * num(adj[1])! }, 'high', n);
   }
@@ -181,7 +190,7 @@ export function parse(raw: string, ctx: VoiceContext): ParseResult {
 
 function parseRir(t: string): number | null {
   if (/(am limit|bis zum versagen|versagen|nichts mehr|keine mehr|keine einzige mehr|komplett platt|nichts im tank|null reserve|0 reserve|ging nichts mehr|letzte war hart am limit)/.test(t)) return 0;
-  const m = new RegExp(`${NUM}\\s*(?:wdh\\s*)?(?:wäre|waere|wären|waeren|hätte|haette|hätten|würde|wuerde|würden|ginge|gingen|könnte|koennte|hätt)?\\s*(?:noch\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig|uebrig|gehen|gegangen sein)`).exec(t);
+  const m = new RegExp(`${NUM}\\s*(?:wdh\\s*)?(?:mehr\\s*)?(?:wäre|waere|wären|waeren|hätte|haette|hätten|würde|wuerde|würden|ginge|gingen|könnte|koennte|hätt)?\\s*(?:noch\\s*)?(?:mehr\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig|uebrig|gehen|gegangen sein)`).exec(t);
   if (m) return Math.min(5, num(m[1])!);
   const m2 = new RegExp(`(?:noch|reserve|rir)\\s*${NUM}\\s*(?:im tank|in reserve|übrig|drin)?$`).exec(t);
   if (m2 && /(tank|reserve|rir|übrig|drin)/.test(t)) return Math.min(5, num(m2[1])!);
@@ -190,7 +199,7 @@ function parseRir(t: string): number | null {
 
 function hasSetPhrase(t: string): boolean {
   // Satzangabe vorhanden, wenn eine Zahl ausserhalb der RIR-Phrase steht
-  const stripped = t.replace(new RegExp(`${NUM}\\s*(?:wdh\\s*)?(?:wäre|waere|wären|hätte|würde|ginge|gingen)?\\s*(?:noch\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig)`), ' ').replace(/(?:noch|reserve|rir)\s*\d+\s*(?:im tank|in reserve|übrig|drin)?/, ' ');
+  const stripped = t.replace(new RegExp(`${NUM}\\s*(?:wdh\\s*)?(?:mehr\\s*)?(?:wäre|waere|wären|hätte|würde|ginge|gingen)?\\s*(?:noch\\s*)?(?:mehr\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig)`), ' ').replace(/(?:noch|reserve|rir)\s*\d+\s*(?:im tank|in reserve|übrig|drin)?/, ' ');
   return /\d/.test(stripped);
 }
 
@@ -251,15 +260,18 @@ function resolveTwo(a: number, b: number, ctx: VoiceContext): SetPart & { ambigu
   const target = ctx.targetReps;
   const fitsLoad = (x: number) => planned != null && planned > 0 && Math.abs(x - planned) <= Math.max(planned * 0.2, 2.5);
   const fitsReps = (x: number) => Number.isInteger(x) && x >= 1 && x <= (target != null ? target * 2 + 3 : 30);
-  if (fitsReps(a) && fitsLoad(b)) return { reps: a, seconds: null, load: b, loadExplicit: true, ambiguous: false };
-  if (fitsLoad(a) && fitsReps(b)) return { reps: b, seconds: null, load: a, loadExplicit: true, ambiguous: false };
+  const ab = fitsReps(a) && fitsLoad(b);
+  const ba = fitsLoad(a) && fitsReps(b);
+  if (ab && ba && a !== b) return { reps: a, seconds: null, load: b, loadExplicit: true, ambiguous: true };
+  if (ab) return { reps: a, seconds: null, load: b, loadExplicit: true, ambiguous: false };
+  if (ba) return { reps: b, seconds: null, load: a, loadExplicit: true, ambiguous: false };
   return { reps: a, seconds: null, load: b, loadExplicit: true, ambiguous: true };
 }
 
 function parseSetPhrases(t: string, ctx: VoiceContext): { main: SetPart; drop: { reps: number; load: number } | null; ambiguous: boolean } | null {
   // RIR-Phrase entfernen, damit sie nicht als Satz gelesen wird
   let s = t
-    .replace(new RegExp(`,?\\s*${NUM}\\s*(?:wdh\\s*)?(?:wäre|waere|wären|hätte|würde|ginge|gingen)?\\s*(?:noch\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig)`), ' ')
+    .replace(new RegExp(`,?\\s*${NUM}\\s*(?:wdh\\s*)?(?:mehr\\s*)?(?:wäre|waere|wären|hätte|würde|ginge|gingen)?\\s*(?:noch\\s*)?(?:mehr\\s*)?(?:gut\\s*)?(?:gegangen|drin|möglich|im tank|in reserve|reserve|übrig)`), ' ')
     .replace(/(am limit|bis zum versagen|nichts mehr|keine mehr)/, ' ')
     .replace(/(technik|form)\s*(war\s*)?(schlecht|unsauber|nicht sauber)|unsauber|nicht sauber/, ' ')
     .replace(/\s+/g, ' ')
@@ -288,6 +300,7 @@ function plausibility(cmd: Extract<Command, { kind: 'log_set' }>, ctx: VoiceCont
   if (cmd.reps == null && cmd.seconds == null) return `Wie viele Wiederholungen${loadTxt(cmd.load)}?`;
   if (ambiguous) return `${cmd.reps} Wiederholungen${loadTxt(cmd.load)}, richtig?`;
   if (cmd.reps != null && (cmd.reps > 60 || (ctx.targetReps != null && cmd.reps > ctx.targetReps * 2 + 4))) return `${cmd.reps} Wiederholungen, richtig?`;
+  if (cmd.reps != null && !cmd.loadExplicit && ctx.targetReps != null && cmd.reps < ctx.targetReps * 0.5) return `Nur ${cmd.reps} ${cmd.reps === 1 ? 'Wiederholung' : 'Wiederholungen'}, richtig?`;
   if (cmd.loadExplicit && cmd.load != null && ctx.plannedLoad != null && ctx.loadType !== 'bodyweight') {
     const p = ctx.plannedLoad;
     const dev = Math.abs(cmd.load - p) / Math.max(p, 10);

@@ -157,8 +157,16 @@ export async function commit(events: WorkoutEvent[], say?: string): Promise<void
     if (say) announce(say);
     return;
   }
+  if (committing) return; // Doppeltipp: zweite Eingabe verwerfen, solange die erste gespeichert wird
+  committing = true;
   try {
-    const next = await repo.dispatch(state.workout, events);
+    const { state: next, rejected } = await repo.dispatchDetailed(state.workout, events);
+    const lostSet = rejected.find((e) => e.type === 'SET_LOGGED' || e.type === 'EMOM_ROUND_LOGGED');
+    if (lostSet) {
+      setState({ workout: next && (next.status === 'active' || next.status === 'paused') ? next : null });
+      toast(next && (next.status === 'active' || next.status === 'paused') ? 'Dieser Satz ist bereits erfasst.' : 'Nicht gespeichert: Training ist bereits beendet.', 4000);
+      return;
+    }
     const finishedNow = next && (next.status === 'completed' || next.status === 'partial' || next.status === 'abandoned');
     if (finishedNow) {
       setState({ workout: null, finished: next, tab: 'training' });
@@ -167,8 +175,11 @@ export async function commit(events: WorkoutEvent[], say?: string): Promise<void
     if (say) announce(say);
   } catch (e) {
     setState({ error: `Speichern fehlgeschlagen: ${(e as Error).message}. Eingabe bitte wiederholen.` });
+  } finally {
+    committing = false;
   }
 }
+let committing = false;
 
 export function announce(text: string): void {
   if (!text) return;

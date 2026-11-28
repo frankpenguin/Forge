@@ -509,7 +509,9 @@ export function replanRemaining(plan: SessionPlan, currentIndex: number, doneSet
     }
     const decisions: PlanDecision[] = [{ reasonCodes: ['TIME_CUT_SETS'], message: remainingText(minutesLeft, kept) }];
     const head = plan.exercises.slice(0, currentIndex);
-    return { plan: { ...plan, exercises: [...head, ...kept.map((k) => ({ ...k, sets: k.sets + (doneSets[currentIndex] ?? 0) }))], estimatedMinutes: estimateMinutes(kept, null, false) }, decisions };
+    const doneCur = doneSets[currentIndex] ?? 0;
+    const origCur = plan.exercises[currentIndex];
+    return { plan: { ...plan, exercises: [...head, ...kept.map((k) => ({ ...k, sets: k.sets + doneCur, targets: [...(origCur?.targets.slice(0, doneCur) ?? []), ...k.targets] }))], estimatedMinutes: estimateMinutes(kept, null, false) }, decisions };
   }
   const head = plan.exercises.slice(0, currentIndex);
   const merged = fit.exercises.map((pe) => {

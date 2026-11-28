@@ -13,7 +13,7 @@ import { decideEmomRound, type EmomRoundResult } from '../engine/emom';
 import { coreCompleted } from '../engine/cycle';
 import type { History } from '../engine/history';
 import { trackKeyOf, TEMPLATE_BY_ID } from '../engine/library';
-import { workSetsOf, type WorkoutEvent, type WorkoutState, toSessionRecord } from './machine';
+import { reduce, workSetsOf, type WorkoutEvent, type WorkoutState, toSessionRecord } from './machine';
 
 export interface ActionCtx {
   now: number;
@@ -41,6 +41,8 @@ export function logSet(s: WorkoutState, input: LogSetInput, c: ActionCtx): Worko
   const idx = s.current;
   const ex = s.exercises[idx];
   if (!ex || s.status !== 'active') return [];
+  // Ohne Wiederholungen/Sekunden wird nichts gespeichert (keine erfundenen Daten)
+  if ((input.reps == null || !Number.isFinite(input.reps)) && (input.seconds == null || !Number.isFinite(input.seconds))) return [];
   const exercise = getExercise(ex.plan.exerciseId);
   const done = workSetsOf(s, idx);
   const setNumber = done.length + 1;
@@ -121,7 +123,10 @@ export function logSet(s: WorkoutState, input: LogSetInput, c: ActionCtx): Worko
       },
     },
   ];
-  if (d.action === 'stop_exercise_safety') events.push({ ...base(s, c), type: 'EXERCISE_STOPPED', exerciseIndex: idx, reason: 'pain' });
+  if (d.action === 'end_session_safety') {
+    const after = events.reduce<WorkoutState | null>((st, e) => reduce(st, e), s);
+    if (after) events.push(...finish(after, c));
+  } else if (d.action === 'stop_exercise_safety') events.push({ ...base(s, c), type: 'EXERCISE_STOPPED', exerciseIndex: idx, reason: 'pain' });
   else if (d.action === 'next_set' && d.restSec > 0) events.push({ ...base(s, c), type: 'REST_STARTED', seconds: d.restSec });
   else if (exerciseDone) {
     const nextEx = s.exercises.find((x, i) => i > idx && x.status === 'pending');
@@ -141,7 +146,54 @@ export function logDrop(s: WorkoutState, input: { reps: number; load: number; so
 export function addRir(s: WorkoutState, rir: number, c: ActionCtx): WorkoutEvent[] {
   const target = s.awaitRirFor ?? [...s.sets].filter((x) => x.type === 'work').sort((a, b) => b.timestamp - a.timestamp)[0]?.id;
   if (!target) return [];
-  return [{ ...base(s, c), type: 'RIR_ADDED', setId: target, rir: Math.max(0, Math.min(5, Math.round(rir))) }];
+  const ev: WorkoutEvent = { ...base(s, c), type: 'RIR_ADDED', setId: target, rir: Math.max(0, Math.min(5, Math.round(rir))) };
+  return withRecompute(s, [ev], s.sets.find((x) => x.id === target), c);
+}
+
+/**
+ * Nach Korrektur, Löschen oder RIR-Nachtrag den Übungszustand (Last, Ziele, Steigerungen)
+ * aus den verbleibenden Sätzen neu berechnen – sonst bliebe z. B. eine durch einen Tippfehler
+ * ausgelöste Steigerung bestehen.
+ */
+function withRecompute(s: WorkoutState, events: WorkoutEvent[], set: SetRecord | undefined, c: ActionCtx): WorkoutEvent[] {
+  if (!set || set.type !== 'work') return events;
+  const after = events.reduce<WorkoutState | null>((st, e) => reduce(st, e), s);
+  if (!after) return events;
+  const r = recomputeExercise(after, set.exerciseIndex, c);
+  return r ? [...events, r] : events;
+}
+
+export function recomputeExercise(s: WorkoutState, idx: number, c: ActionCtx): WorkoutEvent | null {
+  const ex = s.exercises[idx];
+  if (!ex) return null;
+  const exercise = getExercise(ex.plan.exerciseId);
+  const sets = workSetsOf(s, idx);
+  let load = sets[0]?.targetLoad ?? ex.plan.load;
+  let targets = [...ex.plan.targets];
+  let intra = 0;
+  let restExtended = false;
+  for (let k = 0; k < sets.length; k++) {
+    const d = decideNextSet({
+      exercise,
+      repMin: ex.plan.repMin,
+      repMax: ex.plan.repMax,
+      targets: targets.length > k ? targets : [...targets, ...Array(k + 1 - targets.length).fill(ex.plan.repMin)],
+      plannedLoad: load,
+      baseRestSec: ex.plan.restSec,
+      setsDone: sets.slice(0, k + 1),
+      loadOptions: loadOptions(exercise, c.equipment),
+      bodyweightKg: c.bodyweightKg,
+      mode: s.plan.noIntraIncrease ? 'recovery' : s.plan.mode,
+      intraIncreases: intra,
+      restExtended,
+      painToday: s.painToday,
+    });
+    if (d.nextLoad != null) load = d.nextLoad;
+    targets = d.targets;
+    intra = d.intraIncreases;
+    restExtended = d.restExtended;
+  }
+  return { ...base(s, c), type: 'EXERCISE_STATE_SET', exerciseIndex: idx, load, targets, intraIncreases: intra, restExtended };
 }
 
 export function lastSet(s: WorkoutState): SetRecord | undefined {
@@ -158,13 +210,13 @@ export function correctLast(s: WorkoutState, patch: { reps?: number | null; load
   }
   if (patch.load != null) p.load = patch.load;
   if (patch.rir != null) p.rir = patch.rir;
-  return [{ ...base(s, c), type: 'SET_CORRECTED', setId: l.id, patch: p }];
+  return withRecompute(s, [{ ...base(s, c), type: 'SET_CORRECTED', setId: l.id, patch: p }], l, c);
 }
 
 export function undoLast(s: WorkoutState, c: ActionCtx): WorkoutEvent[] {
   const l = lastSet(s);
   if (!l) return [];
-  return [{ ...base(s, c), type: 'SET_DELETED', setId: l.id }, ...(s.rest ? [{ ...base(s, c), type: 'REST_ENDED' as const }] : [])];
+  return withRecompute(s, [{ ...base(s, c), type: 'SET_DELETED', setId: l.id }, ...(s.rest ? [{ ...base(s, c), type: 'REST_ENDED' as const }] : [])], l, c);
 }
 
 export function changeLoad(s: WorkoutState, change: { delta?: number; absolute?: number }, c: ActionCtx): WorkoutEvent[] {
@@ -173,7 +225,8 @@ export function changeLoad(s: WorkoutState, change: { delta?: number; absolute?:
   const cur = ex.load ?? 0;
   const v = change.absolute ?? cur + (change.delta ?? 0);
   const nl = Math.max(0, Math.round(v * 100) / 100);
-  return [{ ...base(s, c), type: 'LOAD_CHANGED', exerciseIndex: s.current, load: nl, reason: 'user' }];
+  // Relative Änderungen als Delta speichern: zwei schnelle Tipps ergeben zwei Schritte
+  return [{ ...base(s, c), type: 'LOAD_CHANGED', exerciseIndex: s.current, load: nl, ...(change.absolute == null && change.delta != null ? { delta: change.delta } : {}), reason: 'user' }];
 }
 
 export function skipExercise(s: WorkoutState, c: ActionCtx, index = s.current): WorkoutEvent[] {

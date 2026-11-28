@@ -158,7 +158,11 @@ export function nextTarget(input: ProgressionInput): TrackTarget {
       const asLoad = fromTotalLoad(ex, Math.min(tgtTotal, totalBase * 1.1), bw);
       if (asLoad != null) newLoad = snap(asLoad, opts, 'down', step);
     }
-    if (newLoad == null || newLoad <= load) newLoad = stepUp(load, step, opts, totalBase, 0.1, deltaFactorOf(ex.loadType))?.load ?? load;
+    if (newLoad == null || newLoad <= load) {
+      const up = stepUp(load, step, opts, totalBase, 0.1, deltaFactorOf(ex.loadType));
+      // Zu grosser Schritt → nicht hier steigern, sondern über P3c (Wiederholungen erweitern)
+      newLoad = up && !up.tooLarge ? up.load : load;
+    }
     if (newLoad > load) {
       return { ...base, load: newLoad, targets: fill(n, repMin), reasonCodes: [...baselineCode, 'PROG_RECALIBRATE_UP'], message: `Deutlich über dem Zielbereich. Neu kalibriert: ${fmt(newLoad)} kg.` };
     }
@@ -188,6 +192,16 @@ export function nextTarget(input: ProgressionInput): TrackTarget {
       }
       if (up && up.tooLarge) {
         const cap = repMax + 3;
+        // Sehr grosse Sprünge (> 25 %, z. B. nur 10er-Scheiben) nie automatisch: Wdh. weiter erweitern
+        if (up.relativeJump > 0.25) {
+          return {
+            ...base,
+            load,
+            targets: repTargets(reps, n, repMin, repMax + 5),
+            reasonCodes: [...baselineCode, 'PROG_STEP_TOO_LARGE_EXTEND_REPS'],
+            message: `Nächster verfügbarer Schritt wäre +${Math.round(up.relativeJump * 100)} %. Last halten; kleinere Scheiben würden eine Steigerung ermöglichen.`,
+          };
+        }
         if (reps.slice(0, n).every((r) => r >= cap)) {
           return {
             ...base,

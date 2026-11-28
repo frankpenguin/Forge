@@ -26,7 +26,7 @@ tests/         Unit, Simulation, Sprache, Daten, End-to-End
 ```
 npm install
 npm run dev      # Entwicklung
-npm test         # 98 Tests
+npm test         # 125 Tests
 npm run build    # Produktions-Build → dist/
 npm run e2e      # Build + Browser-Test inkl. Flugmodus
 ```

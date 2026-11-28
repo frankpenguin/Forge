@@ -196,7 +196,7 @@ export function decideNextSet(i: SetCoachInput): SetDecision {
   return out({ action: 'next_set', reasonCodes: ['ON_TARGET_HOLD'], nextTarget: nt }, `Gleiches Gewicht. Nächster Satz: ${rangeText(nt, i.repMax, ex)}. ${restText(restBase)}`);
 }
 
-/** Last so wählen, dass das Ziel (Untergrenze) mit ca. 2 Wdh. Reserve erreichbar ist; −1 Schritt … −15 %. */
+/** Last so wählen, dass die Untergrenze mit ca. 1 Wdh. Reserve erreichbar ist (PRD §8.2 S5); −1 Schritt … −15 %. */
 function reduceTo(i: SetCoachInput, last: SetRecord, step: number): number | null {
   const ex = i.exercise;
   const load = last.load ?? i.plannedLoad;

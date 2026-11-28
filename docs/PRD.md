@@ -28,11 +28,11 @@ Das Herzstück ist eine **deterministische Training Engine** in TypeScript. Jede
 
 | Baustein | Status | Nachweis |
 |---|---|---|
-| Training Engine (Ebenen A–D, EMOM) | implementiert | 98 automatisierte Tests, alle Pflichtfälle A–O grün |
+| Training Engine (Ebenen A–D, EMOM) | implementiert | 125 automatisierte Tests, alle Pflichtfälle A–O grün |
 | Coaching-Qualität | in Simulation validiert | 40 synthetische Verläufe à 12 Wochen, 0 Regelverletzungen |
 | Sprachverarbeitung Deutsch (lokal) | implementiert | 155/155 Korpus, ≥ 99 % von 2'400 generierten Varianten |
 | Datenschicht (Event Sourcing, Backup) | implementiert | Absturz-, Duplikat-, Backup-Tests grün |
-| PWA-Prototyp (alle Kern-Screens) | lauffähig | 21/21 End-to-End-Prüfungen inkl. Flugmodus |
+| PWA-Prototyp (alle Kern-Screens) | lauffähig | 22/22 End-to-End-Prüfungen inkl. Flugmodus |
 | **Verhalten auf dem echten iPhone** | **offen** | Phase-0-Checkliste, braucht dein Gerät |
 
 Die drei erfolgskritischen Fragen aus dem Handoff:
@@ -272,7 +272,7 @@ Die erste zutreffende Regel gewinnt.
 | P3 | alle Sätze ≥ Obergrenze | +1 Schritt (≤ 7,5 % Gesamtlast), Ziel Untergrenze | PROG_LOAD_UP |
 | P3' | alle ausser letztem ≥ Obergrenze, letzter = Obergrenze − 1, **zweimal in Folge** oder letzter mit RIR ≥ 1 | wie P3 | PROG_LOAD_UP |
 | P3a | P3 erreicht, letzter Satz RIR 0, nicht schon zuvor erreicht | einmal bestätigen | PROG_CONFIRM_BEFORE_INCREASE |
-| P3c | Schritt > 7,5 % (z. B. Kurzhanteln) | Wdh. bis Obergrenze + 3 steigern, dann Schritt | PROG_STEP_TOO_LARGE_EXTEND_REPS |
+| P3c | Schritt > 7,5 % (z. B. Kurzhanteln) | Wdh. bis Obergrenze + 3 steigern, dann Schritt; Schritte > 25 % nie automatisch (Last halten, kleinere Scheiben empfehlen) | PROG_STEP_TOO_LARGE_EXTEND_REPS |
 | P3d | keine Last möglich | schwerere Variante vorschlagen; Wdh. bis + 5; dann +1 Satz | PROG_VARIANT_UP / …EXTEND_REPS / PROG_ADD_SET |
 | P5a | Mehrheit der Sätze < Untergrenze, erstmals | Last halten, Ziel Untergrenze | PROG_HOLD_MISS |
 | P5b | dasselbe zweimal in Folge | ca. −5 % (≥ 1 Schritt) | PROG_LOAD_DOWN_REPEATED_MISS |
@@ -393,6 +393,14 @@ Ausserdem gefunden (Datenschicht/App):
 - Im Flugmodus wurden gecachte Module wegen eines `Vary`-Headers nicht gefunden.
 - Rückfragen waren nach einer UI-Änderung nur noch hörbar statt sichtbar.
 
+Die unabhängige Code-Prüfung fand zusätzlich 10 Fehler, darunter 4 kritische. Beispiele:
+- Doppeltipp speicherte einen Satz doppelt.
+- Eine Korrektur machte eine durch einen Tippfehler ausgelöste Steigerung nicht rückgängig.
+- Mit groben Scheiben war ein Lastsprung von +50 % möglich.
+- «passt nicht» wurde als Bestätigung gelesen.
+
+Alle Fehler sind behoben und mit Regressionstests abgesichert (`docs/Testprotokoll.md`).
+
 ### 8.9 Konstanten (zentral, versioniert in `engine-1.0.0`)
 
 | Konstante | Wert | Status |
@@ -457,6 +465,8 @@ Alle [A]-Konstanten sind sportwissenschaftlich plausibel. Sie sollten aber von e
 ### 9.4 Schreibpfad und Garantien
 - Alle Schreibvorgänge laufen über eine **serielle Warteschlange** und eine **Transaktion**: Ereignis + Einheit + Sätze + Entscheidungen werden gemeinsam gespeichert oder gar nicht.
 - Innerhalb der Transaktion wird der Zustand aus den gespeicherten Ereignissen rekonstruiert. Ein veralteter UI-Zustand kann deshalb nie Daten überschreiben (Test «parallele Schreibvorgänge»).
+- **Abgewiesene Ereignisse** (Satz nach Trainingsende, doppelt belegter Satzplatz, doppelte EMOM-Runde) werden gemeldet; die App bestätigt dann nicht, sondern zeigt einen Hinweis.
+- **Korrekturen:** Nach Korrektur, Löschen oder RIR-Nachtrag wird der Übungszustand (Last, Ziele, Steigerungen) aus den verbleibenden Sätzen mit der Engine neu berechnet (Ereignis `EXERCISE_STATE_SET`).
 - **Ein Satz gilt als bestätigt, sobald die Transaktion abgeschlossen ist.** Erst dann zeigt die UI die Bestätigung. Gemessen: rund 60 ms vom Tipp bis zur Anzeige.
 - **Duplikatschutz:** Ereignis-IDs sind eindeutig; doppelt gesendete Ereignisse werden ignoriert.
 
@@ -482,11 +492,12 @@ Ereignisse und Wirkung:
 
 | Ereignis | Wirkung |
 |---|---|
-| SET_LOGGED | Satz + Engine-Entscheidung + Folgezustand speichern; ggf. Übung fertig, nächste aktiv |
+| SET_LOGGED | Satz + Engine-Entscheidung + Folgezustand speichern; ggf. Übung fertig, nächste aktiv. Abgewiesen, wenn der Satzplatz schon belegt ist |
 | SET_CORRECTED | Satz ändern (Qualität → gemessen) |
 | SET_DELETED | Satz und verknüpfte Dropsätze löschen; Übung wieder öffnen |
 | RIR_ADDED | RIR nachtragen |
-| LOAD_CHANGED | Ziellast der aktuellen Übung ändern |
+| LOAD_CHANGED | Ziellast ändern (± als Delta, damit zwei schnelle Tipps zwei Schritte ergeben) |
+| EXERCISE_STATE_SET | Übungszustand nach Korrektur, Löschen oder RIR-Nachtrag neu gesetzt |
 | EXERCISE_SKIPPED / EXERCISE_STOPPED | Übung überspringen oder stoppen; nächste offene Übung aktiv |
 | EXERCISE_SELECTED | Reihenfolge ändern |
 | EXERCISE_REPLACED | Übung ersetzen |
@@ -542,7 +553,7 @@ Ereignisse und Wirkung:
 | NF-2 | Engine-Entscheidung | < 250 ms | < 5 ms |
 | NF-3 | Tipp bis bestätigter Satz | < 200 ms | 60 ms |
 | NF-4 | Sprache: Ende der Aussage bis Bestätigung | < 3 s | Parser < 5 ms; Diktat offen |
-| NF-5 | JavaScript-Bundle | ≤ 100 KB gzip | 85 KB |
+| NF-5 | JavaScript-Bundle | ≤ 100 KB gzip | 86 KB |
 | NF-6 | Datenverlust bestätigter Sätze | 0 | Tests grün |
 | NF-7 | Offline-Kernfunktionen | 100 % | E2E grün |
 | NF-8 | Barrierefreiheit | Tippflächen ≥ 48 pt, Kontrast ≥ 4,5:1, Screenreader-Labels, `aria-live` für Meldungen | Prototyp umgesetzt, Audit P1 |
@@ -565,7 +576,8 @@ Details und Ergebnisse: `docs/Testprotokoll.md`. Befehle:
 | Simulation | `tests/simulation/athlete.test.ts` | 40 Verläufe × 12 Wochen, Invarianten I1–I11, Protokoll | 8 |
 | Sprache | `tests/voice.test.ts` | Zahlwörter, Korpus 155, Kontrollmenge 2'400, Sicherheit, Laufzeit | 17 |
 | Daten & Ablauf | `tests/data.test.ts` | Absturz, Duplikate, Parallelität, offline, Pause, Korrektur, Dropsatz, Teiltraining, EMOM, Backup, CSV | 20 |
-| End-to-End | `tests/e2e/e2e.cjs` | Onboarding → Training → Sprache → Neuladen → Flugmodus → Abschluss → Historie → Backup → EMOM | 21 Prüfungen |
+| End-to-End | `tests/e2e/e2e.cjs` | Onboarding → Training → Sprache → Neuladen → Flugmodus → Abschluss → Historie → Backup → EMOM | 22 Prüfungen |
+| Regressionen | `tests/review.test.ts` | alle Befunde der unabhängigen Code-Prüfung (§8.8) | 27 |
 
 **Phase 0 auf dem iPhone:** `docs/Geraetetest-Phase0.md`, rund 45 min, entscheidet über PWA oder Hülle.
 

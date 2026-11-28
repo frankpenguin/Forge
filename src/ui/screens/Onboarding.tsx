@@ -78,7 +78,7 @@ export function Onboarding() {
       const eq: EquipmentProfile = { id: 'home', name: 'Home Gym', items: [...items], barbellKg: items.has('barbell') ? Number(bar.replace(',', '.')) || 20 : null, plates: items.has('plates') ? plateSpecs : [], dumbbellsKg: items.has('dumbbells') ? parseList(dbs) : [], kettlebellsKg: items.has('kettlebell') ? parseList(kbs) : [], confirmed: true };
       const profile: AthleteProfile = { id: 'me', bodyweightKg: bwN, goals, goalsConfirmed: true, experience: 'advanced', preferredExerciseIds: ['australian_pullup'], protectedExerciseIds: ['australian_pullup', 'australian_pullup_fe'], excludedExerciseIds: [], limitations: [], preferredTrainingTime: time || null, defaultMinutes: 45, activeEquipmentProfileId: 'home', structure: 'ppl' };
       await repo.saveEquipment(eq);
-      await repo.saveEquipment({ id: 'vacation', name: 'Urlaub (bitte anpassen)', items: ['pullup_bar', 'jump_rope'], barbellKg: null, plates: [], dumbbellsKg: [], kettlebellsKg: [], confirmed: false });
+      await repo.saveEquipment({ id: 'vacation', name: 'Urlaub (nur Körpergewicht)', items: [], barbellKg: null, plates: [], dumbbellsKg: [], kettlebellsKg: [], confirmed: false });
       if (bwN) await repo.addBodyweight(bwN, now);
       // Startlasten: nur Gewichte (keine erfundenen Wiederholungen) → manuelle Ziellast
       for (const l of LIFTS) {

@@ -352,6 +352,24 @@ describe('Fall K – fehlendes Equipment im Urlaub', () => {
     expect(plan.templateId).toBe('vac_upper');
     for (const e of plan.exercises) expect(getExercise(e.exerciseId).requires.every((r) => VACATION.items.includes(r)), e.exerciseId).toBe(true);
   });
+  it('Urlaub ganz ohne Equipment: Zugübung bleibt erhalten, keine Übung doppelt', () => {
+    const h = historyWithVerifiedLog();
+    const none = { ...VACATION, items: [] };
+    for (const d of [3, 4]) {
+      const plan = planSession({ now: T0 + d * DAY, history: h, profile: PROFILE, equipment: none, minutes: 45, mode: 'vacation' });
+      const ids = plan.exercises.map((e) => e.exerciseId);
+      expect(new Set(ids).size, ids.join()).toBe(ids.length);
+      expect(plan.exercises.every((e) => getExercise(e.exerciseId).requires.length === 0)).toBe(true);
+      if (plan.templateId === 'vac_upper') {
+        expect(plan.exercises.some((e) => getExercise(e.exerciseId).pattern === 'horizontal_pull'), ids.join()).toBe(true);
+        expect(ids).toContain('prone_ytw');
+      }
+    }
+    // auch die 10-Minuten-EMOM hat ohne Equipment eine Zugübung
+    const q = planSession({ now: T0 + 3 * DAY, history: h, profile: PROFILE, equipment: none, minutes: 10, mode: 'auto', templateId: 'pull_a' });
+    expect(q.emom!.slots.length).toBeGreaterThan(0);
+    expect(q.emom!.slots.every((s) => getExercise(s.exerciseId).requires.length === 0)).toBe(true);
+  });
   it('Körpergewichtsübung am oberen Ende → schwerere Variante vorschlagen (bestätigungspflichtig)', () => {
     const h = emptyHistory();
     addSession(h, { at: T0, templateId: 'vac_upper', specs: [{ ex: 'pike_pushup_elevated', range: [6, 12], load: 0, reps: [12, 12, 12] }] });

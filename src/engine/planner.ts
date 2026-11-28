@@ -212,8 +212,11 @@ export function planSession(ctx: PlanContext): SessionPlan {
   // Übungen auflösen und Ziele berechnen
   const exercises: PlannedExercise[] = [];
   const warmPatterns = new Set<string>();
+  const used: string[] = [];
   for (const pr of template.exercises) {
-    const resolved = resolveExercise(pr.exerciseId, items, ctx.profile.excludedExerciseIds);
+    // Keine Übung doppelt: bereits eingeplante Ersatzübungen werden für weitere Slots ausgeschlossen
+    const resolved = resolveExercise(pr.exerciseId, items, [...ctx.profile.excludedExerciseIds, ...used.filter((u) => u !== pr.exerciseId)]);
+    if (resolved) used.push(resolved.id);
     const orig = getExercise(pr.exerciseId);
     if (!resolved) {
       decisions.push({ reasonCodes: ['PLAN_EQUIPMENT_DROP'], message: `${orig.name} entfällt: kein passendes Equipment.` });

@@ -62,6 +62,7 @@ Das Handoff ist ungewöhnlich präzise. Die folgenden Punkte habe ich geändert,
 | K9 | Mittelfristige Ziele (z. B. 85 kg Bank) | Simulation: Bei realistischem Kraftzuwachs und rund einer Bankdrück-Einheit alle 8–10 Tage steigt die Arbeitslast um etwa 2,5 kg pro 3–4 Einheiten | Ziel 85 kg × 3–5 ist bei Fortschritt in etwa 4–6 Monaten realistisch, nicht in Wochen [A]. Ziele bleiben Vorschläge |
 | K10 | EMOM ≠ Arbeitssätze | Handoff verlangt Trennung, nennt aber keinen Umrechnungswert | Eine EMOM-Runde zählt 0,4 harte Satzäquivalente (11 Runden = 4,4 Sätze) [A], konfigurierbar |
 | K11 | Datensicherheit im Browser | Installierte Web-App hat eigenen, von Safari getrennten Speicher; Löschen des Icons löscht alle Daten | Backup ist Kernfunktion: Erinnerung nach 7 Tagen, Export über das iOS-Teilen-Menü [E] |
+| K13 | Urlaub nur mit Körpergewicht | Ohne Equipment fielen alle Zugübungen weg (4 Wochen ohne Rücken/Bizeps) | Zugübungen ohne Geräte ergänzt; keine Übung doppelt im Plan [E] |
 | K12 | HealthKit / Apple Watch | In einer PWA technisch unmöglich | P2, nur mit nativer Hülle; App bleibt ohne Health voll funktionsfähig |
 
 ---
@@ -658,9 +659,9 @@ Die App speichert Overrides und Datenqualität bereits, die Auswertung ist per C
 | ID | Frage | Empfehlung |
 |---|---|---|
 | **O1** | Zielgewichtung 40/40/20 vs. tatsächliche Satzverteilung (6er-Zyklus 21/43/36, Ganzkörper 41/43/15) | Bei ≥ 4 Einheiten/Woche 6er-Zyklus behalten und in V1.1 pro Hauptübung einen schweren Backoff-Satz ergänzen; bei 2–3/Woche Ganzkörper (die Engine schlägt das automatisch vor) |
-| **O2** | Steht ein Mac für eine spätere native Hülle zur Verfügung, und wäre das Developer Program (99 USD/Jahr) ok? | Erst nach Phase 0 entscheiden |
-| **O3** | Wo soll die PWA gehostet werden (nötig für die Installation auf dem iPhone, HTTPS)? | Privates GitHub-Repository + GitHub Pages (kostenlos); Daten verlassen das Gerät nie, nur der App-Code liegt dort |
-| **O4** | Wann beginnt der Urlaub, und welches Equipment ist sicher vorhanden? | Vor Abreise im Coach-Screen erfassen; Vacation-Templates darauf testen |
+| ~~O2~~ | Mac vorhanden? | **Entschieden 28.11.: Ja.** Die native Hülle (Stufe 2) ist damit jederzeit möglich. Offen bleibt nur, ob das Developer Program (99 USD/Jahr) nötig ist. Kostenlose Signatur geht auch, muss aber alle 7 Tage erneuert werden. |
+| **O3** | Hosting | **Entschieden: privates GitHub-Repository + GitHub Pages.** Blockiert, bis GitHub mit der Claude-Sitzung verbunden ist. Hinweis: GitHub Pages für private Repositories braucht GitHub Pro; sonst das Repository öffentlich machen (enthält nur Code, keine Trainingsdaten) oder Netlify/Cloudflare Pages nutzen. |
+| ~~O4~~ | Urlaubs-Equipment | **Entschieden 28.11.: nur Körpergewicht.** Das Urlaubsprofil ist standardmässig leer. Zug ohne Geräte (Tischrudern, Handtuch-Rudern, Y-T-W) ist ergänzt und getestet. Offen: Startdatum. |
 | **O5** | Historische Werte (Dips +30, Klimmzug +12,5, Zercher 90, KH 120): wie sicher? | Im Onboarding «neuer» Wert als Start; historische nur als Ziel |
 | **O6** | Soll Kreuzheben als «klassisch» mit 210 s Pause bleiben, oder lieber Trap-Bar o. Ä.? | Beibehalten |
 

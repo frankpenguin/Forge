@@ -11,7 +11,7 @@ import { planSession, type SessionPlan } from '../engine/planner';
 import { analyzeStrategy, type StrategyFinding } from '../engine/strategy';
 import * as repo from '../data/repo';
 import type { WorkoutEvent, WorkoutState } from '../workout/machine';
-import type { ActionCtx } from '../workout/actions';
+import { recomputeExercise, type ActionCtx } from '../workout/actions';
 import type { Command } from '../voice/parser';
 import { speak } from './audio';
 
@@ -161,10 +161,19 @@ export async function commit(events: WorkoutEvent[], say?: string): Promise<void
   committing = true;
   try {
     const { state: next, rejected } = await repo.dispatchDetailed(state.workout, events);
+    const stale = rejected.find((e) => e.type === 'EXERCISE_STATE_SET');
+    if (stale && stale.type === 'EXERCISE_STATE_SET' && next && (next.status === 'active' || next.status === 'paused')) {
+      // Neuberechnung auf aktuellem Stand wiederholen
+      const fresh = recomputeExercise(next, stale.exerciseIndex, actionCtx());
+      if (fresh) {
+        const r2 = await repo.dispatchDetailed(next, [fresh]);
+        setState({ workout: r2.state });
+      }
+    }
     const lostSet = rejected.find((e) => e.type === 'SET_LOGGED' || e.type === 'EMOM_ROUND_LOGGED');
     if (lostSet) {
       setState({ workout: next && (next.status === 'active' || next.status === 'paused') ? next : null });
-      toast(next && (next.status === 'active' || next.status === 'paused') ? 'Dieser Satz ist bereits erfasst.' : 'Nicht gespeichert: Training ist bereits beendet.', 4000);
+      toast(next && (next.status === 'active' || next.status === 'paused') ? 'Nicht gespeichert: Satz bereits erfasst oder Übung nicht mehr im Plan. Bitte prüfen.' : 'Nicht gespeichert: Training ist bereits beendet.', 5000);
       return;
     }
     const finishedNow = next && (next.status === 'completed' || next.status === 'partial' || next.status === 'abandoned');

@@ -221,7 +221,11 @@ function parseOne(seg: string, ctx: VoiceContext): (SetPart & { ambiguous: boole
     return { reps: null, seconds: num(sec[1]), load: l ? num(l[1]) : ctx.plannedLoad, loadExplicit: !!l, ambiguous: false };
   }
   // a) R (wdh|mal|stück)? (mit|bei|à|x) L (kilo)?
-  let m = new RegExp(`${NUM}\\s*(?:wdh|mal|stück|stueck)?\\s*(?:je seite|pro seite|pro bein)?\\s*(?:mit|bei|à|a|x|zu|mal)\\s*(?:plus\\s*)?${NUM}\\s*(?:kilo)?`).exec(s);
+  // "L (kilo)? mal|x R wdh": Wiederholungs-Einheit hinter der zweiten Zahl → erste Zahl ist das Gewicht
+  let m = new RegExp(`^(?:plus\\s*)?${NUM}\\s*(?:kilo\\s*)?(?:x|mal)\\s*${NUM}\\s*wdh`).exec(s);
+  if (m) return { reps: num(m[2]), seconds: null, load: num(m[1]), loadExplicit: true, ambiguous: false };
+  // a) R (wdh|mal|stück)? (mit|bei|à|x) L (kilo)?
+  m = new RegExp(`${NUM}\\s*(?:wdh|mal|stück|stueck)?\\s*(?:je seite|pro seite|pro bein)?\\s*(?:mit|bei|à|a|x|zu|mal)\\s*(?:plus\\s*)?${NUM}\\s*(?:kilo)?`).exec(s);
   if (m) return { reps: num(m[1]), seconds: null, load: num(m[2]), loadExplicit: true, ambiguous: false };
   // c) L kilo (x|mal)? R (wdh|mal)?
   m = new RegExp(`(?:plus\\s*)?${NUM}\\s*kilo\\s*(?:,\\s*)?(?:x|mal|für|fuer)?\\s*${NUM}\\s*(?:wdh|mal)?`).exec(s);

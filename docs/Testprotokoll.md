@@ -4,7 +4,7 @@ Stand 28.11.2026 · Engine `engine-1.0.0` · alle Tests automatisiert und reprod
 
 ```
 npm install
-npm test        # 125 Tests: Engine, Simulation, Sprache, Daten, Regressionen
+npm test        # 131 Tests: Engine, Simulation, Sprache, Daten, Regressionen
 npm run e2e     # Build + Browser-Test inkl. Flugmodus (22 Prüfungen)
 ```
 
@@ -13,7 +13,7 @@ npm run e2e     # Build + Browser-Test inkl. Flugmodus (22 Prüfungen)
 | Bereich | Ergebnis |
 |---|---|
 | Pflichtfälle A–O (Handoff §21, Phase 1) | **alle bestanden** |
-| Unit- und Integrationstests | **125 / 125 bestanden** (inkl. 27 Regressionstests aus der unabhängigen Prüfung) |
+| Unit- und Integrationstests | **131 / 131 bestanden** (inkl. 32 Regressionstests aus zwei unabhängigen Prüfungen) |
 | Simulation 40 Verläufe × 12 Wochen | **0 Regelverletzungen**, 76 % der Arbeitssätze im Zielbereich |
 | Sprachkorpus (155 Äusserungen) | **100 %** |
 | Generierte Kontrollmenge (2'400 Varianten) | **≥ 99 %** |
@@ -93,6 +93,18 @@ Eine zweite, unabhängige Prüfung hat den Code ohne Kenntnis meiner Annahmen ge
 | – | gering | Symptom-Flag beendete die Einheit nicht; Satzzähler nach Kürzen; Backup mit kaputter Struktur warf eine Ausnahme | behoben |
 
 Bekannt und bewusst belassen: Bearbeitungen abgeschlossener Einheiten in «Entwicklung» schreiben direkt in die Sätze und nicht ins Ereignisprotokoll. Da abgeschlossene Einheiten nie neu abgespielt werden, geht dabei nichts verloren.
+
+## Zweite unabhängige Prüfung (Codex, OpenAI)
+
+Ein Modell eines anderen Anbieters hat den Code nur gelesen, ohne Schreibrechte, und 5 weitere Fehler gefunden. Alle sind behoben. Die Regressionstests in `tests/codex-review.test.ts` hat Codex geschrieben. Gegengeprüft: Mit dem alten Code schlagen alle 5 fehl, mit dem neuen bestehen sie.
+
+| # | Befund | Behebung |
+|---|---|---|
+| 1 | Gleichzeitiges Kürzen und Erfassen konnte einen Satz der falschen Übung zuordnen | Satz wird über die Progressionsspur verankert oder abgewiesen |
+| 2 | Ersatzübung nach dem ersten Satz «erbte» diesen Satz | Alte Übung wird abgeschlossen, der Ersatz neu angehängt |
+| 3 | Gleichzeitige Korrekturen konnten einen veralteten Übungszustand speichern | Neuberechnung nur mit passendem Stand, sonst wiederholt |
+| 4 | «12 mal 8 Wiederholungen» wurde als 12 Wdh. × 8 kg gelesen | Wiederholungs-Einheit hinter der zweiten Zahl entscheidet |
+| 5 | Ohne Equipment konnte Push B Diamond Push-ups doppelt einplanen | Übungen des Templates bleiben ihrem eigenen Slot vorbehalten |
 
 ## End-to-End
 Siehe `docs/generated/e2e.md`. Gemessen im Browser:

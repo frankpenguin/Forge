@@ -23,7 +23,7 @@ export type WorkoutEvent = { id: string; sessionId: string; at: number } & (
   | { type: 'RIR_ADDED'; setId: string; rir: number }
   | { type: 'LOAD_CHANGED'; exerciseIndex: number; load: number; delta?: number; reason: 'user' | 'voice' }
   /** Übungszustand nach Korrektur/Löschen/RIR neu berechnet (Engine erneut angewandt) */
-  | { type: 'EXERCISE_STATE_SET'; exerciseIndex: number; load: number | null; targets: number[]; intraIncreases: number; restExtended: boolean }
+  | { type: 'EXERCISE_STATE_SET'; exerciseIndex: number; load: number | null; targets: number[]; intraIncreases: number; restExtended: boolean; basis: string }
   | { type: 'EXERCISE_SKIPPED'; exerciseIndex: number }
   | { type: 'EXERCISE_REPLACED'; exerciseIndex: number; exercise: PlannedExercise }
   | { type: 'EXERCISE_SELECTED'; exerciseIndex: number }
@@ -127,6 +127,14 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
   switch (e.type) {
     case 'SET_LOGGED': {
       if (s.sets.some((x) => x.id === e.set.id)) return state;
+      // Satz immer über die Progressionsspur verankern: Wurde der Plan inzwischen umgebaut,
+      // auf die neue Position umschreiben; existiert die Übung nicht mehr, abweisen.
+      if (e.set.type === 'work' && s.exercises[e.set.exerciseIndex]?.plan.trackKey !== e.set.trackKey) {
+        const ni = s.exercises.findIndex((x) => x.plan.trackKey === e.set.trackKey && x.status !== 'done' && x.status !== 'skipped' && x.status !== 'stopped');
+        if (ni < 0) return state;
+        const setNumber = s.sets.filter((x) => x.type === 'work' && x.exerciseIndex === ni).length + 1;
+        return reduce(state, { ...e, set: { ...e.set, exerciseIndex: ni, setNumber }, next: e.next ? { ...e.next, exerciseIndex: ni } : null });
+      }
       // Doppeltipp-Schutz: derselbe Arbeitssatz-Platz darf nur einmal belegt werden
       if (e.set.type === 'work' && s.sets.some((x) => x.type === 'work' && x.exerciseIndex === e.set.exerciseIndex && x.setNumber === e.set.setNumber)) return state;
       // Dropsatz: nur einmal pro Hauptsatz innerhalb von 3 s (Doppeltipp)
@@ -198,6 +206,8 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
     case 'EXERCISE_STATE_SET': {
       const ex = s.exercises[e.exerciseIndex];
       if (!ex) return state;
+      // Nur anwenden, wenn die Berechnung auf dem aktuellen Stand der Sätze beruht (sonst veraltet)
+      if (e.basis !== exerciseBasis(s, e.exerciseIndex)) return state;
       ex.load = e.load;
       ex.targets = e.targets;
       ex.intraIncreases = e.intraIncreases;
@@ -228,6 +238,16 @@ export function reduce(state: WorkoutState | null, e: WorkoutEvent): WorkoutStat
     case 'EXERCISE_REPLACED': {
       const ex = s.exercises[e.exerciseIndex];
       if (!ex) return state;
+      // Bereits erfasste Sätze bleiben bei der alten Übung: diese wird abgeschlossen, der Ersatz neu angehängt
+      if (s.sets.some((x) => x.type === 'work' && x.exerciseIndex === e.exerciseIndex)) {
+        ex.status = 'stopped';
+        s.exercises = [...s.exercises, { plan: e.exercise, load: e.exercise.load, targets: [...e.exercise.targets], intraIncreases: 0, restExtended: false, status: 'active' }];
+        s.plan = { ...s.plan, exercises: [...s.plan.exercises, e.exercise] };
+        if (s.current >= 0 && s.current !== e.exerciseIndex && s.exercises[s.current]?.status === 'active') s.exercises[s.current]!.status = 'pending';
+        s.current = s.exercises.length - 1;
+        s.rest = null;
+        return s;
+      }
       s.exercises[e.exerciseIndex] = { plan: e.exercise, load: e.exercise.load, targets: [...e.exercise.targets], intraIncreases: 0, restExtended: false, status: ex.status === 'pending' ? 'pending' : 'active' };
       s.plan = { ...s.plan, exercises: s.plan.exercises.map((p, i) => (i === e.exerciseIndex ? e.exercise : p)) };
       return s;
@@ -316,6 +336,13 @@ export function replay(events: WorkoutEvent[]): WorkoutState | null {
   let st: WorkoutState | null = null;
   for (const e of sorted) st = reduce(st, e);
   return st;
+}
+
+/** Fingerabdruck der Arbeitssätze einer Übung (für Veraltungs-Prüfung) */
+export function exerciseBasis(s: WorkoutState, exerciseIndex: number): string {
+  return workSetsOf(s, exerciseIndex)
+    .map((x) => `${x.id}:${x.reps ?? x.seconds}:${x.load}:${x.rir}:${x.flags.join('+')}`)
+    .join('|');
 }
 
 /** Arbeitssätze einer Übung in dieser Einheit */

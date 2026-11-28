@@ -213,9 +213,11 @@ export function planSession(ctx: PlanContext): SessionPlan {
   const exercises: PlannedExercise[] = [];
   const warmPatterns = new Set<string>();
   const used: string[] = [];
+  // Übungen, die im Template selbst vorkommen und verfügbar sind, bleiben ihrem eigenen Slot vorbehalten
+  const reserved = template.exercises.map((p) => p.exerciseId).filter((id) => hasEquipment(getExercise(id), items));
   for (const pr of template.exercises) {
-    // Keine Übung doppelt: bereits eingeplante Ersatzübungen werden für weitere Slots ausgeschlossen
-    const resolved = resolveExercise(pr.exerciseId, items, [...ctx.profile.excludedExerciseIds, ...used.filter((u) => u !== pr.exerciseId)]);
+    // Keine Übung doppelt: bereits eingeplante und reservierte Übungen werden für andere Slots ausgeschlossen
+    const resolved = resolveExercise(pr.exerciseId, items, [...ctx.profile.excludedExerciseIds, ...used, ...reserved.filter((r) => r !== pr.exerciseId)]);
     if (resolved) used.push(resolved.id);
     const orig = getExercise(pr.exerciseId);
     if (!resolved) {

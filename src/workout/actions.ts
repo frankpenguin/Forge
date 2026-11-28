@@ -13,7 +13,7 @@ import { decideEmomRound, type EmomRoundResult } from '../engine/emom';
 import { coreCompleted } from '../engine/cycle';
 import type { History } from '../engine/history';
 import { trackKeyOf, TEMPLATE_BY_ID } from '../engine/library';
-import { reduce, workSetsOf, type WorkoutEvent, type WorkoutState, toSessionRecord } from './machine';
+import { exerciseBasis, reduce, workSetsOf, type WorkoutEvent, type WorkoutState, toSessionRecord } from './machine';
 
 export interface ActionCtx {
   now: number;
@@ -193,7 +193,7 @@ export function recomputeExercise(s: WorkoutState, idx: number, c: ActionCtx): W
     intra = d.intraIncreases;
     restExtended = d.restExtended;
   }
-  return { ...base(s, c), type: 'EXERCISE_STATE_SET', exerciseIndex: idx, load, targets, intraIncreases: intra, restExtended };
+  return { ...base(s, c), type: 'EXERCISE_STATE_SET', exerciseIndex: idx, load, targets, intraIncreases: intra, restExtended, basis: exerciseBasis(s, idx) };
 }
 
 export function lastSet(s: WorkoutState): SetRecord | undefined {

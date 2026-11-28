@@ -28,7 +28,7 @@ Das Herzstück ist eine **deterministische Training Engine** in TypeScript. Jede
 
 | Baustein | Status | Nachweis |
 |---|---|---|
-| Training Engine (Ebenen A–D, EMOM) | implementiert | 125 automatisierte Tests, alle Pflichtfälle A–O grün |
+| Training Engine (Ebenen A–D, EMOM) | implementiert | 131 automatisierte Tests, alle Pflichtfälle A–O grün |
 | Coaching-Qualität | in Simulation validiert | 40 synthetische Verläufe à 12 Wochen, 0 Regelverletzungen |
 | Sprachverarbeitung Deutsch (lokal) | implementiert | 155/155 Korpus, ≥ 99 % von 2'400 generierten Varianten |
 | Datenschicht (Event Sourcing, Backup) | implementiert | Absturz-, Duplikat-, Backup-Tests grün |
@@ -400,7 +400,7 @@ Die unabhängige Code-Prüfung fand zusätzlich 10 Fehler, darunter 4 kritische.
 - Mit groben Scheiben war ein Lastsprung von +50 % möglich.
 - «passt nicht» wurde als Bestätigung gelesen.
 
-Alle Fehler sind behoben und mit Regressionstests abgesichert (`docs/Testprotokoll.md`).
+Alle Fehler sind behoben und mit Regressionstests abgesichert (`docs/Testprotokoll.md`). Eine zweite Prüfung mit Codex (OpenAI) fand 5 weitere Fehler; auch diese sind behoben und getestet.
 
 ### 8.9 Konstanten (zentral, versioniert in `engine-1.0.0`)
 

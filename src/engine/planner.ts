@@ -466,7 +466,9 @@ export function replanRemaining(plan: SessionPlan, currentIndex: number, doneSet
     if (left <= 0) return;
     const warmup = i === currentIndex && done > 0 ? [] : pe.warmup;
     // Laufende Übung: bereits erledigte Sätze zählen auf minSets an
-    const minLeft = Math.max(i === currentIndex ? Math.max(0, pe.minSets - done) : pe.minSets, 1);
+    // Unter Zeitdruck mitten im Training: lieber reduziertes Volumen als gar keines
+    const floor = pe.role === 'secondary' ? Math.min(2, pe.minSets) : pe.role === 'accessory' ? 1 : pe.minSets;
+    const minLeft = Math.max(i === currentIndex ? Math.max(0, pe.minSets - done) : floor, 1);
     remaining.push({ ...pe, sets: left, minSets: Math.min(minLeft, left), targets: pe.targets.slice(done), warmup, priority: i === currentIndex ? 0 : pe.priority });
   });
   const fit = fitToTime(remaining, minutesLeft, { generalWarmup: false });
@@ -479,7 +481,7 @@ export function replanRemaining(plan: SessionPlan, currentIndex: number, doneSet
       const n = Math.max(0, Math.min(cur.sets, Math.floor(minutesLeft / Math.max(perSet, 0.5))));
       if (n > 0) kept.push({ ...cur, sets: n, targets: cur.targets.slice(0, n) });
     }
-    const decisions: PlanDecision[] = [{ reasonCodes: ['TIME_CUT_SETS'], message: kept.length ? `Nur noch ${minutesLeft} min: ${kept[0]!.sets} Satz/Sätze ${label(getExercise(kept[0]!.exerciseId))}, dann Schluss.` : `Nur noch ${minutesLeft} min: Training sauber beenden.` }];
+    const decisions: PlanDecision[] = [{ reasonCodes: ['TIME_CUT_SETS'], message: remainingText(minutesLeft, kept) }];
     const head = plan.exercises.slice(0, currentIndex);
     return { plan: { ...plan, exercises: [...head, ...kept.map((k) => ({ ...k, sets: k.sets + (doneSets[currentIndex] ?? 0) }))], estimatedMinutes: estimateMinutes(kept, null, false) }, decisions };
   }
@@ -492,8 +494,15 @@ export function replanRemaining(plan: SessionPlan, currentIndex: number, doneSet
   });
   return {
     plan: { ...plan, exercises: [...head, ...merged], estimatedMinutes: estimateMinutes(fit.exercises, null, false) },
-    decisions: [{ reasonCodes: ['TIME_CUT_SETS'], message: `Rest an ${minutesLeft} min angepasst. ${fit.decisions.map((d) => d.message).join(' ')}` }],
+    decisions: [{ reasonCodes: ['TIME_CUT_SETS', ...fit.decisions.flatMap((d) => d.reasonCodes)], message: remainingText(minutesLeft, fit.exercises) }],
   };
+}
+
+/** Kurzer, sprechbarer Restplan: "Noch 10 min: Bankdrücken 2 Sätze, Dips 2 Sätze." */
+function remainingText(minutes: number, exs: PlannedExercise[]): string {
+  if (exs.length === 0) return `Noch ${minutes} min: Training sauber beenden.`;
+  const parts = exs.map((e) => `${getExercise(e.exerciseId).name} ${e.sets} ${e.sets === 1 ? 'Satz' : 'Sätze'}`);
+  return `Noch ${minutes} min: ${parts.join(', ')}. Danach Schluss.`;
 }
 
 export const allCycles = CYCLES;

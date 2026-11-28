@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "simulate": "vitest run tests/simulation --reporter=verbose",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "vite build && (vite preview --port 4173 --strictPort & sleep 2; node tests/e2e/e2e.cjs; kill %1)"
   },
   "dependencies": {
     "dexie": "^4.4.7",

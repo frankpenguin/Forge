@@ -26,12 +26,21 @@ function prescriptionFor(session: SessionRecord | undefined, trackKey: string, s
   const tpl = session?.templateId ? TEMPLATE_BY_ID.get(session.templateId) : undefined;
   const own = tpl?.exercises.find((p) => trackKeyOf(p.exerciseId, p.repMin, p.repMax) === trackKey);
   if (own) return own;
-  for (const t of TEMPLATES) {
-    const p = t.exercises.find((x) => trackKeyOf(x.exerciseId, x.repMin, x.repMax) === trackKey);
-    if (p) return p;
-  }
   const [id, range] = trackKey.split('@');
   const [lo, hi] = (range ?? '8-12').split('-').map(Number) as [number, number];
+  const foreign = TEMPLATES.flatMap((t) => t.exercises).find((x) => trackKeyOf(x.exerciseId, x.repMin, x.repMax) === trackKey);
+  // Geplante Übung dieser Einheit (z. B. Ersatzübung): Satzzahl und Rolle aus dem Plan, nicht aus einer fremden Vorlage.
+  const planned = session?.planned.find((p) => p.trackKey === trackKey);
+  if (planned) {
+    const intent: ExercisePrescription['intent'] = hi <= 6 ? 'strength' : hi <= 12 ? 'hypertrophy' : 'endurance';
+    const base = foreign ?? { exerciseId: id!, minSets: 1, restSec: 90, priority: 9, intent };
+    const { load: _ignored, ...rest } = base as ExercisePrescription;
+    return {
+      ...rest, exerciseId: planned.exerciseId, repMin: lo, repMax: hi, sets: planned.sets, minSets: Math.min(base.minSets, planned.sets), role: planned.role,
+      ...(planned.load != null ? { load: planned.load } : {}),
+    };
+  }
+  if (foreign) return foreign;
   return { exerciseId: id!, sets: Math.max(2, setsDone), minSets: 1, repMin: lo, repMax: hi, restSec: 90, role: 'accessory', priority: 9, intent: hi <= 6 ? 'strength' : hi <= 12 ? 'hypertrophy' : 'endurance' };
 }
 

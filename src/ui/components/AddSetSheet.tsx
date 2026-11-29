@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { EXERCISES, getExercise } from '../../engine/library';
 import { label } from '../../engine/planner';
 import * as repo from '../../data/repo';
@@ -15,6 +15,10 @@ export function AddSetSheet({ sessionId, onClose }: { sessionId: string; onClose
   const [load, setLoad] = useState('');
   const [rir, setRir] = useState('');
   const [count, setCount] = useState('1');
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  // Feste IDs pro geöffnetem Formular: ein zweiter Tipp speichert dieselben Sätze, also nichts doppelt.
+  const batch = useRef(uid());
   const ex = getExercise(exerciseId);
 
   async function save() {
@@ -25,10 +29,20 @@ export function AddSetSheet({ sessionId, onClose }: { sessionId: string; onClose
     if (!Number.isFinite(r) || r <= 0 || r > 600) return toast(ex.measure === 'seconds' ? 'Sekunden angeben.' : 'Wiederholungen angeben.');
     if (ex.loadType !== 'bodyweight' && (l == null || !Number.isFinite(l) || l < 0)) return toast('Gewicht angeben (0 = ohne).');
     if (ri != null && (!Number.isFinite(ri) || ri < 0 || ri > 10)) return toast('RIR 0–10 oder leer.');
-    for (let i = 0; i < n; i++) await repo.addHistoricSet({ id: uid(), sessionId, exerciseId, reps: ex.measure === 'seconds' ? null : r, seconds: ex.measure === 'seconds' ? r : null, load: l, rir: ri });
-    await reloadData();
-    toast(`${n} ${n === 1 ? 'Satz' : 'Sätze'} nachgetragen. Empfehlungen sind aktualisiert.`);
-    onClose();
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    try {
+      const ids = Array.from({ length: n }, (_, i) => `${batch.current}-${i}`);
+      await repo.addHistoricSets({ sessionId, exerciseId, reps: ex.measure === 'seconds' ? null : r, seconds: ex.measure === 'seconds' ? r : null, load: l, rir: ri }, ids);
+      await reloadData();
+      toast(`${n} ${n === 1 ? 'Satz' : 'Sätze'} nachgetragen. Empfehlungen sind aktualisiert.`);
+      onClose();
+    } catch {
+      toast('Speichern fehlgeschlagen. Bitte nochmals versuchen.');
+      saving.current = false;
+      setBusy(false);
+    }
   }
 
   const opt = (id: string) => (
@@ -73,8 +87,8 @@ export function AddSetSheet({ sessionId, onClose }: { sessionId: string; onClose
             <input inputMode="numeric" value={rir} onInput={(e) => setRir(e.currentTarget.value)} />
           </label>
         </div>
-        <button class="primary big" onClick={save}>
-          Speichern
+        <button class="primary big" onClick={save} disabled={busy}>
+          {busy ? 'Speichert …' : 'Speichern'}
         </button>
       </div>
     </div>

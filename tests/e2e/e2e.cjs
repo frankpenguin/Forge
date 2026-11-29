@@ -116,9 +116,10 @@ const ok = (name, cond, detail = '') => {
   await inputs.nth(0).fill('12');
   await inputs.nth(1).fill('8');
   await inputs.nth(2).fill('2');
-  await page.locator('.sheet').getByText('Speichern').click();
+  await page.locator('.sheet button.primary').dblclick(); // Doppeltipp darf nichts doppelt speichern
   await page.locator('h3', { hasText: 'Nachgetragen' }).waitFor({ timeout: 3000 });
-  ok('Satz nachtragen: 2 Sätze Hammercurls gespeichert und im Recap', (await page.locator('.pill', { hasText: 'Hammercurls' }).count()) === 2 && (await page.locator('.card', { hasText: 'Coach-Recap' }).innerText()).includes('Hammercurls'));
+  await page.waitForTimeout(300);
+  ok('Satz nachtragen (Doppeltipp): genau 2 Sätze Hammercurls gespeichert und im Recap', (await page.locator('.pill', { hasText: 'Hammercurls' }).count()) === 2 && (await page.locator('.card', { hasText: 'Coach-Recap' }).innerText()).includes('Hammercurls'));
   await page.screenshot({ path: `${shots}/05-abschluss.png`, fullPage: true });
   await page.getByText('Fertig').click();
 

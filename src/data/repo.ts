@@ -5,8 +5,9 @@
  * Ein Satz gilt als "bestätigt", sobald `dispatch` aufgelöst ist.
  */
 import { db } from './db';
-import type { AthleteProfile, Baseline, EquipmentProfile, SetRecord, TrackOverride } from '../engine/types';
+import type { AthleteProfile, Baseline, EquipmentProfile, SessionRecord, SetRecord, TrackOverride } from '../engine/types';
 import { getExercise } from '../engine/library';
+import { coreCompleted } from '../engine/cycle';
 import { trackKeyForAddedSet } from '../engine/recap';
 import type { History } from '../engine/history';
 import type { EmomPlan, EmomRoundResult } from '../engine/emom';
@@ -40,6 +41,7 @@ export function dispatchDetailed(_state: WorkoutState | null, events: WorkoutEve
       stored.sort((a, b) => a.seq - b.seq);
       let st: WorkoutState | null = null;
       for (const r of stored) st = reduce(st, r.event);
+      const before = st;
       let seq = stored.length ? stored[stored.length - 1]!.seq : 0;
       let changed = false;
       const rejected: WorkoutEvent[] = [];
@@ -55,23 +57,65 @@ export function dispatchDetailed(_state: WorkoutState | null, events: WorkoutEve
         st = next;
         changed = true;
       }
-      if (st && changed) await materialize(st);
+      if (st && changed) await materialize(st, before);
       return { state: st, rejected };
     });
   };
+  return enqueue(run);
+}
+
+/** Alle Schreibvorgänge laufen nacheinander durch dieselbe Warteschlange. */
+function enqueue<T>(run: () => Promise<T>): Promise<T> {
   const p = queue.then(run, run);
   queue = p.catch(() => undefined);
   return p;
 }
 
-async function materialize(st: WorkoutState): Promise<void> {
+/**
+ * Status einer beendeten Einheit an die tatsächlich gespeicherten Sätze anpassen (inkl. nachgetragener).
+ * Basis ist der Stand laut Ereignisprotokoll; Nachträge heben ihn an (abgebrochen → Teiltraining,
+ * Kernbelastung erreicht), aber nie unter diese Basis.
+ */
+function reconcileFinished(rec: SessionRecord, sets: SetRecord[]): SessionRecord {
+  if (rec.status !== 'completed' && rec.status !== 'partial' && rec.status !== 'abandoned') return rec;
+  const hasWork = sets.some((s) => s.type === 'work' || s.type === 'emom');
+  const status = rec.status === 'abandoned' && hasWork ? 'partial' : rec.status;
+  const core = rec.coreCompleted || (hasWork && coreCompleted(rec, sets));
+  return status === rec.status && core === rec.coreCompleted ? rec : { ...rec, status, coreCompleted: core, endedAt: rec.endedAt ?? rec.startedAt };
+}
+
+/**
+ * Status und Kernbelastung einer beendeten Einheit neu bestimmen, z. B. nach Nachtragen oder Löschen.
+ * Basis: Zustand aus dem Ereignisprotokoll, falls dort beendet; sonst der gespeicherte Status, Kernbelastung aus den Sätzen.
+ * Muss innerhalb einer Transaktion über events, sessions und sets laufen.
+ */
+async function refreshFinishedStatus(sessionId: string): Promise<void> {
   const d = db();
-  await d.sessions.put(toSessionRecord(st));
-  const existing = await d.sets.where('sessionId').equals(st.sessionId).primaryKeys();
+  const rec = await d.sessions.get(sessionId);
+  if (!rec) return;
+  const rows = await d.events.where('sessionId').equals(sessionId).toArray();
+  rows.sort((a, b) => a.seq - b.seq);
+  let st: WorkoutState | null = null;
+  for (const r of rows) st = reduce(st, r.event);
+  // Ohne Abschlussereignis (Import, oder nach Absturz automatisch abgeschlossen): gespeicherter Status, Kernbelastung aus den Sätzen.
+  const finishedByEvent = st != null && (st.status === 'completed' || st.status === 'partial' || st.status === 'abandoned');
+  const base: SessionRecord = finishedByEvent ? toSessionRecord(st!) : { ...rec, coreCompleted: false };
+  const sets = await d.sets.where('sessionId').equals(sessionId).toArray();
+  const next = reconcileFinished(base, sets);
+  if (next.status !== rec.status || next.coreCompleted !== rec.coreCompleted) {
+    await d.sessions.put({ ...rec, status: next.status, coreCompleted: next.coreCompleted, endedAt: rec.endedAt ?? next.endedAt });
+  }
+}
+
+async function materialize(st: WorkoutState, before: WorkoutState | null): Promise<void> {
+  const d = db();
+  // Nur Sätze löschen, die ein Ereignis entfernt hat. Nachgetragene Sätze (ausserhalb des Ereignisprotokolls) bleiben.
   const keep = new Set(st.sets.map((s) => s.id));
-  const remove = existing.filter((k) => !keep.has(k));
+  const remove = (before?.sets ?? []).map((s) => s.id).filter((k) => !keep.has(k));
   if (remove.length) await d.sets.bulkDelete(remove);
   if (st.sets.length) await d.sets.bulkPut(st.sets);
+  const all = await d.sets.where('sessionId').equals(st.sessionId).toArray();
+  await d.sessions.put(reconcileFinished(toSessionRecord(st), all));
   if (st.decisions.length) await d.decisions.bulkPut(st.decisions);
   if (st.emom && st.emom.results.length) {
     await d.emomRuns.put({ id: st.sessionId, key: st.emom.plan.key, at: st.startedAt, plan: st.emom.plan, results: st.emom.results });
@@ -153,36 +197,74 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 export async function updateHistoricSet(id: string, patch: Partial<{ reps: number | null; seconds: number | null; load: number | null; rir: number | null }>): Promise<void> {
   await db().sets.update(id, { ...patch, quality: 'measured' });
 }
+export interface HistoricSetInput {
+  sessionId: string;
+  exerciseId: string;
+  reps: number | null;
+  seconds: number | null;
+  load: number | null;
+  rir: number | null;
+}
+
 /** Satz nachträglich zu einer abgeschlossenen Einheit hinzufügen (z. B. nach dem Training ergänzt). */
-export async function addHistoricSet(input: { sessionId: string; exerciseId: string; reps: number | null; seconds: number | null; load: number | null; rir: number | null; id: string }): Promise<SetRecord> {
-  const d = db();
-  return d.transaction('rw', [d.sets, d.sessions, d.bodyweight], async () => {
-    const session = await d.sessions.get(input.sessionId);
-    if (!session) throw new Error('Einheit nicht gefunden');
-    const sessionSets = await d.sets.where('sessionId').equals(input.sessionId).toArray();
-    const ex = getExercise(input.exerciseId);
-    const trackKey = trackKeyForAddedSet(session, sessionSets, input.exerciseId);
-    const same = sessionSets.filter((x) => x.exerciseId === input.exerciseId);
-    const exerciseIndex = same[0]?.exerciseIndex ?? Math.max(-1, ...sessionSets.map((x) => x.exerciseIndex)) + 1;
-    const lastTs = Math.max(session.startedAt, ...sessionSets.map((x) => x.timestamp));
-    const bw = (await d.bodyweight.orderBy('at').last())?.kg ?? null;
-    const set: SetRecord = {
-      id: input.id, sessionId: input.sessionId, exerciseId: input.exerciseId, trackKey, exerciseIndex,
-      setNumber: same.filter((x) => x.type === 'work').length + 1, type: 'work', loadType: ex.loadType,
-      targetLoad: null, load: ex.loadType === 'bodyweight' ? 0 : input.load, bodyweightKg: bw, targetReps: null,
-      reps: ex.measure === 'seconds' ? null : input.reps, seconds: ex.measure === 'seconds' ? (input.seconds ?? input.reps) : null,
-      rir: input.rir, restBeforeSec: null, parentSetId: null, emomRound: null, emomWorkSec: null,
-      timestamp: lastTs + 60_000, source: 'manual', quality: 'measured', flags: [], note: 'nachgetragen',
-    };
-    await d.sets.add(set);
-    return set;
+export async function addHistoricSet(input: HistoricSetInput & { id: string }): Promise<SetRecord> {
+  const [set] = await addHistoricSets(input, [input.id]);
+  return set!;
+}
+
+/**
+ * Mehrere gleiche Sätze nachtragen, in einer Transaktion.
+ * Idempotent: Bereits gespeicherte IDs werden übersprungen (Doppeltipp speichert nichts doppelt).
+ * Körpergewicht: aus der Einheit selbst, sonst letzte Messung bis Trainingsende, sonst unbekannt (null).
+ * Einheitsstatus und Kernbelastung werden danach an die Sätze angepasst.
+ */
+export function addHistoricSets(input: HistoricSetInput, ids: string[]): Promise<SetRecord[]> {
+  return enqueue(() => {
+    const d = db();
+    return d.transaction('rw', [d.sets, d.sessions, d.bodyweight, d.events], async () => {
+      const session = await d.sessions.get(input.sessionId);
+      if (!session) throw new Error('Einheit nicht gefunden');
+      const sessionSets = await d.sets.where('sessionId').equals(input.sessionId).toArray();
+      const known = new Set(sessionSets.map((x) => x.id));
+      const fresh = ids.filter((id, i) => !known.has(id) && ids.indexOf(id) === i);
+      if (fresh.length === 0) return [];
+      for (const id of fresh) if (await d.sets.get(id)) throw new Error('Satz-ID gehört zu einer anderen Einheit');
+      const ex = getExercise(input.exerciseId);
+      const trackKey = trackKeyForAddedSet(session, sessionSets, input.exerciseId);
+      const same = sessionSets.filter((x) => x.exerciseId === input.exerciseId);
+      const exerciseIndex = same[0]?.exerciseIndex ?? Math.max(-1, ...sessionSets.map((x) => x.exerciseIndex)) + 1;
+      const lastTs = Math.max(session.startedAt, ...sessionSets.map((x) => x.timestamp));
+      const sessionEnd = session.endedAt ?? lastTs;
+      const bw =
+        [...sessionSets].sort((a, b) => b.timestamp - a.timestamp).find((x) => x.bodyweightKg != null)?.bodyweightKg ??
+        (await d.bodyweight.where('at').belowOrEqual(sessionEnd).last())?.kg ??
+        null;
+      const workDone = same.filter((x) => x.type === 'work').length;
+      const added: SetRecord[] = fresh.map((id, i) => ({
+        id, sessionId: input.sessionId, exerciseId: input.exerciseId, trackKey, exerciseIndex,
+        setNumber: workDone + i + 1, type: 'work', loadType: ex.loadType,
+        targetLoad: null, load: ex.loadType === 'bodyweight' ? 0 : input.load, bodyweightKg: bw, targetReps: null,
+        reps: ex.measure === 'seconds' ? null : input.reps, seconds: ex.measure === 'seconds' ? (input.seconds ?? input.reps) : null,
+        rir: input.rir, restBeforeSec: null, parentSetId: null, emomRound: null, emomWorkSec: null,
+        timestamp: lastTs + 60_000 * (i + 1), source: 'manual', quality: 'measured', flags: [], note: 'nachgetragen',
+      }));
+      await d.sets.bulkAdd(added);
+      await refreshFinishedStatus(input.sessionId);
+      return added;
+    });
   });
 }
 
-export async function deleteHistoricSet(id: string): Promise<void> {
-  await db().transaction('rw', db().sets, async () => {
-    const children = await db().sets.filter((s) => s.parentSetId === id).primaryKeys();
-    await db().sets.bulkDelete([id, ...children]);
+/** Historischen Satz löschen (mit Dropsätzen); Status und Kernbelastung der Einheit werden nachgeführt. */
+export function deleteHistoricSet(id: string): Promise<void> {
+  return enqueue(async () => {
+    const d = db();
+    await d.transaction('rw', [d.sets, d.sessions, d.events], async () => {
+      const set = await d.sets.get(id);
+      const children = await d.sets.filter((s) => s.parentSetId === id).primaryKeys();
+      await d.sets.bulkDelete([id, ...children]);
+      if (set) await refreshFinishedStatus(set.sessionId);
+    });
   });
 }
 export async function deleteSession(id: string): Promise<void> {

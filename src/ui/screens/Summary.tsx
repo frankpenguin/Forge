@@ -23,7 +23,9 @@ export function Summary({ w }: { w: WorkoutState }) {
     return b;
   };
   const work = [...w.sets.filter((x) => x.type === 'work'), ...s.history.sets.filter((x) => x.sessionId === w.sessionId && x.type === 'work' && x.note === 'nachgetragen')];
-  const statusText = w.status === 'completed' ? 'Abgeschlossen' : w.status === 'partial' ? 'Teiltraining – zählt vollständig' : 'Ohne Sätze beendet';
+  // Status aus der Datenbank: Nachträge können eine ohne Sätze beendete Einheit zum Teiltraining machen
+  const status = s.history.sessions.find((x) => x.id === w.sessionId)?.status ?? w.status;
+  const statusText = status === 'completed' ? 'Abgeschlossen' : status === 'partial' ? 'Teiltraining – zählt vollständig' : 'Ohne Sätze beendet';
   return (
     <main>
       <h1>{w.plan.name}</h1>

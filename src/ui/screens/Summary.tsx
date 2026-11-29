@@ -3,11 +3,17 @@ import { label } from '../../engine/planner';
 import { e1rm, totalLoad } from '../../engine/units';
 import { summarizeEmom } from '../../engine/emom';
 import { workSetsOf, elapsedMs, type WorkoutState } from '../../workout/machine';
+import { useState } from 'preact/hooks';
 import { setState, useStore } from '../store';
+import { Recap } from '../components/Recap';
+import { AddSetSheet } from '../components/AddSetSheet';
 import { fmtClock, fmtNum, reasonText } from '../format';
 
 export function Summary({ w }: { w: WorkoutState }) {
   const s = useStore();
+  const [adding, setAdding] = useState(false);
+  // Nachgetragene Sätze kommen aus der Historie hinzu
+  const added = s.history.sets.filter((x) => x.sessionId === w.sessionId && x.note === 'nachgetragen');
   const bw = s.history.bodyweightKg;
   const prior = s.history.sets.filter((x) => x.sessionId !== w.sessionId && x.type === 'work');
   const bestBefore = (trackExercise: string): number => {
@@ -16,7 +22,7 @@ export function Summary({ w }: { w: WorkoutState }) {
     for (const p of prior) if (p.exerciseId === trackExercise && p.reps != null) b = Math.max(b, e1rm(totalLoad(ex, p.load, p.bodyweightKg ?? bw) ?? 0, p.reps, null) ?? 0);
     return b;
   };
-  const work = w.sets.filter((x) => x.type === 'work');
+  const work = [...w.sets.filter((x) => x.type === 'work'), ...s.history.sets.filter((x) => x.sessionId === w.sessionId && x.type === 'work' && x.note === 'nachgetragen')];
   const statusText = w.status === 'completed' ? 'Abgeschlossen' : w.status === 'partial' ? 'Teiltraining – zählt vollständig' : 'Ohne Sätze beendet';
   return (
     <main>
@@ -72,6 +78,21 @@ export function Summary({ w }: { w: WorkoutState }) {
           </div>
         );
       })}
+      {added.length > 0 && (
+        <div class="card">
+          <h3>Nachgetragen</h3>
+          <div class="sets">
+            {added.map((st) => (
+              <span class="pill" key={st.id}>
+                {label(getExercise(st.exerciseId))}: {getExercise(st.exerciseId).loadType === 'bodyweight' ? '' : `${fmtNum(st.load)}×`}
+                {st.reps ?? st.seconds}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <button onClick={() => setAdding(true)}>+ Satz nachtragen</button>
+      <Recap sessionId={w.sessionId} />
       {w.decisions.length > 0 && (
         <details class="card">
           <summary>Coach-Entscheidungen ({w.decisions.length})</summary>
@@ -89,6 +110,7 @@ export function Summary({ w }: { w: WorkoutState }) {
       <button class="primary big" onClick={() => setState({ finished: null, tab: 'today' })}>
         Fertig
       </button>
+      {adding && <AddSetSheet sessionId={w.sessionId} onClose={() => setAdding(false)} />}
     </main>
   );
 }

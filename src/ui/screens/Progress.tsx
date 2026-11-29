@@ -10,6 +10,8 @@ import type { Muscle, SetRecord } from '../../engine/types';
 import * as repo from '../../data/repo';
 import { reloadData, useStore, toast } from '../store';
 import { fmtDate, fmtNum, fmtTime } from '../format';
+import { Recap } from '../components/Recap';
+import { AddSetSheet } from '../components/AddSetSheet';
 
 const GOALS: Record<string, { load: number; text: string }> = {
   'bench_press@3-5': { load: 85, text: '85 kg × 3–5' },
@@ -146,6 +148,8 @@ function SessionCard({ id }: { id: string }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<SetRecord | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
   const se = s.history.sessions.find((x) => x.id === id)!;
   const sets = s.history.sets.filter((x) => x.sessionId === id).sort((a, b) => a.timestamp - b.timestamp);
   const tpl = se.templateId ? TEMPLATE_BY_ID.get(se.templateId) : undefined;
@@ -187,6 +191,11 @@ function SessionCard({ id }: { id: string }) {
               </div>
             );
           })}
+          <div class="row wrap">
+            <button onClick={() => setAdding(true)}>+ Satz nachtragen</button>
+            <button onClick={() => setShowRecap(!showRecap)}>{showRecap ? 'Recap ausblenden' : 'Coach-Recap'}</button>
+          </div>
+          {showRecap && <Recap sessionId={id} />}
           <button
             class="danger small"
             onClick={async () => {
@@ -201,6 +210,7 @@ function SessionCard({ id }: { id: string }) {
         </div>
       )}
       {edit && <EditSet set={edit} onClose={() => setEdit(null)} />}
+      {adding && <AddSetSheet sessionId={id} onClose={() => setAdding(false)} />}
     </div>
   );
 }

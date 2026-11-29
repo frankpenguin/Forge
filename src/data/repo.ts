@@ -5,7 +5,9 @@
  * Ein Satz gilt als "bestätigt", sobald `dispatch` aufgelöst ist.
  */
 import { db } from './db';
-import type { AthleteProfile, Baseline, EquipmentProfile, TrackOverride } from '../engine/types';
+import type { AthleteProfile, Baseline, EquipmentProfile, SetRecord, TrackOverride } from '../engine/types';
+import { getExercise } from '../engine/library';
+import { trackKeyForAddedSet } from '../engine/recap';
 import type { History } from '../engine/history';
 import type { EmomPlan, EmomRoundResult } from '../engine/emom';
 import { reduce, toSessionRecord, type WorkoutEvent, type WorkoutState } from '../workout/machine';
@@ -151,6 +153,32 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 export async function updateHistoricSet(id: string, patch: Partial<{ reps: number | null; seconds: number | null; load: number | null; rir: number | null }>): Promise<void> {
   await db().sets.update(id, { ...patch, quality: 'measured' });
 }
+/** Satz nachträglich zu einer abgeschlossenen Einheit hinzufügen (z. B. nach dem Training ergänzt). */
+export async function addHistoricSet(input: { sessionId: string; exerciseId: string; reps: number | null; seconds: number | null; load: number | null; rir: number | null; id: string }): Promise<SetRecord> {
+  const d = db();
+  return d.transaction('rw', [d.sets, d.sessions, d.bodyweight], async () => {
+    const session = await d.sessions.get(input.sessionId);
+    if (!session) throw new Error('Einheit nicht gefunden');
+    const sessionSets = await d.sets.where('sessionId').equals(input.sessionId).toArray();
+    const ex = getExercise(input.exerciseId);
+    const trackKey = trackKeyForAddedSet(session, sessionSets, input.exerciseId);
+    const same = sessionSets.filter((x) => x.exerciseId === input.exerciseId);
+    const exerciseIndex = same[0]?.exerciseIndex ?? Math.max(-1, ...sessionSets.map((x) => x.exerciseIndex)) + 1;
+    const lastTs = Math.max(session.startedAt, ...sessionSets.map((x) => x.timestamp));
+    const bw = (await d.bodyweight.orderBy('at').last())?.kg ?? null;
+    const set: SetRecord = {
+      id: input.id, sessionId: input.sessionId, exerciseId: input.exerciseId, trackKey, exerciseIndex,
+      setNumber: same.filter((x) => x.type === 'work').length + 1, type: 'work', loadType: ex.loadType,
+      targetLoad: null, load: ex.loadType === 'bodyweight' ? 0 : input.load, bodyweightKg: bw, targetReps: null,
+      reps: ex.measure === 'seconds' ? null : input.reps, seconds: ex.measure === 'seconds' ? (input.seconds ?? input.reps) : null,
+      rir: input.rir, restBeforeSec: null, parentSetId: null, emomRound: null, emomWorkSec: null,
+      timestamp: lastTs + 60_000, source: 'manual', quality: 'measured', flags: [], note: 'nachgetragen',
+    };
+    await d.sets.add(set);
+    return set;
+  });
+}
+
 export async function deleteHistoricSet(id: string): Promise<void> {
   await db().transaction('rw', db().sets, async () => {
     const children = await db().sets.filter((s) => s.parentSetId === id).primaryKeys();

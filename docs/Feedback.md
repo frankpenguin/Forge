@@ -8,6 +8,8 @@ Laufende Liste. Status: offen · in Arbeit · behoben (Gerätetest ausstehend) �
 | F2 | 29.11.2026 | Interface noch zu komplex. | Prototyp zeigt viele Informationen und Optionen gleichzeitig. | Eigener Überarbeitungsschritt (später): weniger pro Screen, Fokus auf Gewicht/Ziel/Timer, Optionen ausblenden. | offen (bewusst später) |
 | F3 | 29.11.2026 | Klarere Trennung: **Trainieren** (App sagt nur, was jetzt zu tun ist und wie viel) vs. **Planen/Einstellungen** (aktuelles Training prüfen, Übungen und Gewichte anpassen, Plan der nächsten Wochen sehen und ändern, Ziele und Soll-Progression vor Augen). | Prototyp mischt Ausführung und Konfiguration auf denselben Screens. | Konzept vor Umsetzung (siehe unten). Zusammen mit F2 angehen. | offen (Konzept) |
 | F4 | 29.11.2026 | Training als **Sequenz** denken: jeweils nur der aktuelle Satz im Fokus (z. B. «Übung 3/5 · Satz 1/3 · Australian Pull-ups», Gewicht und Ziel gross), statt alles auf einem Screen. Bug: Beim Wechsel zur neuen Übung stand noch die Meldung zum letzten Satz der Vorübung («… mit 55 Kilo erfasst»). | Ein Screen für alles; Coach-Meldung war nicht an die Übung gebunden. | Bug behoben: Meldung erscheint nur noch bei ihrer Übung. Sequenz-Ansicht (Satz → Pause → nächster Satz → Übungswechsel als eigene Schritte) ins Konzept F2/F3 aufgenommen. | Bug behoben (Gerätetest ausstehend) · Konzept offen |
+| F5 | 29.11.2026 | Band-Curls liessen sich nicht durch Curls mit Gewicht ersetzen, weil keine Kurzhanteln erfasst sind, obwohl behelfsmässige Gewichte möglich sind. | Ersatz bot nur Übungen mit erfasstem Equipment an. | «Übung ersetzen» zeigt zusätzlich «Weitere – Equipment nicht erfasst» (gleiche Muskelgruppe). Gewicht lässt sich durch Antippen der Zahl direkt eingeben (z. B. 7 kg Wasserkanister). | behoben (Gerätetest ausstehend) |
+| F6 | 29.11.2026 | Spracheingabe für Wiederholungen wird kaum gebraucht. Sinnvoll wäre sie erst, wenn sich die **ganze App per Sprache** bedienen liesse. | 1 Tipp ist schneller als Diktat (Feld antippen, Mikrofon, sprechen, senden). | **Erst besprechen, nicht bauen.** Optionen siehe unten. | offen (Diskussion) |
 
 ## Gerätetest zu F1
 1. Spotify/Apple Music starten, FORGE öffnen, Training starten, einen Satz antippen. **Musik muss weiterlaufen.**
@@ -36,3 +38,19 @@ Rückmeldungen des Coachs erscheinen kurz im Übergang und verschwinden dann.
 **Fachlicher Hinweis zur Vorschau:** FORGE plant nicht an Wochentage gebunden und passt jede Einheit an die tatsächliche Leistung an. Eine Vorschau ist deshalb eine **Prognose**, keine feste Vorgabe: «bei planmässigem Fortschritt». Abweichungen davon sind normal und kein Fehler. Manuelle Änderungen im Plan werden als Override gespeichert und haben Vorrang.
 
 **Technisch** ist das gut machbar: Die Engine kann die nächsten Einheiten simulieren (gleiche Regeln, angenommene Zielerreichung), und Overrides gibt es bereits.
+
+## Diskussionsgrundlage zu F6: Sprachbedienung
+
+**Warum Diktat pro Satz wenig bringt:** Feld antippen, Mikrofon, sprechen, senden – das sind mehr Schritte als ein Tipp auf die Wiederholungszahl.
+
+**Was «ganze App per Sprache» bräuchte:**
+- **Freihändiges Zuhören** («Hey FORGE …» oder dauerhaft offenes Mikrofon während des Trainings). In einer Web-App auf iOS praktisch nicht möglich: kein Dauer-Mikrofon, kein Weckwort, Web-Speech in Homescreen-Apps unzuverlässig.
+- **Native App** (Mac vorhanden): Apple-Spracherkennung auf dem Gerät, offline, Deutsch. Dauerhaft zuhören ist möglich, kostet aber Akku und ist mit Musik/Kopfhörern heikel.
+- **Siri/Kurzbefehle (App Intents, nativ):** «Siri, FORGE: acht Wiederholungen» – funktioniert auch bei gesperrtem Display und mit AirPods. Wahrscheinlich der realistischste Weg zu echter Freihand-Bedienung.
+
+**Fragen an dich:**
+1. In welchen Momenten willst du nicht aufs Handy schauen oder tippen? (zwischen Sätzen, mit Kreide an den Händen, Handy weit weg …)
+2. Trägst du beim Training AirPods? Dann wäre Siri über die AirPods sehr naheliegend.
+3. Reicht dir «Sprache nur zum Erfassen und für Ausnahmen» (Satz, «nur noch 10 Minuten», «Schulter tut weh»), oder soll auch Navigation per Sprache gehen?
+
+Bis zur Entscheidung bleibt die Spracheingabe als optionales Feld bestehen; sie kann im UI-Umbau (F2) auch ganz ausgeblendet werden.

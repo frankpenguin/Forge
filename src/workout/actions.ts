@@ -7,12 +7,12 @@ import { ENGINE_VERSION } from '../engine/types';
 import { decideNextSet } from '../engine/setCoach';
 import { getExercise } from '../engine/library';
 import { loadOptions } from '../engine/units';
-import { replanRemaining, resolveExercise, warmupFor, label, type PlannedExercise } from '../engine/planner';
+import { hasEquipment, replanRemaining, resolveExercise, warmupFor, label, type PlannedExercise } from '../engine/planner';
 import { nextTarget } from '../engine/progression';
 import { decideEmomRound, type EmomRoundResult } from '../engine/emom';
 import { coreCompleted } from '../engine/cycle';
 import type { History } from '../engine/history';
-import { trackKeyOf, TEMPLATE_BY_ID } from '../engine/library';
+import { EXERCISES, trackKeyOf, TEMPLATE_BY_ID } from '../engine/library';
 import { exerciseBasis, reduce, workSetsOf, type WorkoutEvent, type WorkoutState, toSessionRecord } from './machine';
 
 export interface ActionCtx {
@@ -239,7 +239,11 @@ export function selectExercise(s: WorkoutState, index: number, c: ActionCtx): Wo
 }
 
 /** Ersatzübungen für die aktuelle Übung (vorhandenes Equipment, eigene Progression). */
-export function replacementOptions(s: WorkoutState, c: ActionCtx, index = s.current): PlannedExercise[] {
+/**
+ * Ersatzübungen. Standard: nur mit erfasstem Equipment. Mit `anyEquipment` zusätzlich Übungen für dieselbe
+ * Muskelgruppe, deren Equipment nicht erfasst ist (z. B. behelfsmässige Gewichte) – markiert.
+ */
+export function replacementOptions(s: WorkoutState, c: ActionCtx, index = s.current, opts: { anyEquipment?: boolean } = {}): PlannedExercise[] {
   const ex = s.exercises[index];
   if (!ex) return [];
   const orig = getExercise(ex.plan.templateExerciseId);
@@ -256,7 +260,18 @@ export function replacementOptions(s: WorkoutState, c: ActionCtx, index = s.curr
     const t = nextTarget({ prescription: { ...pr, sets: ex.plan.sets }, history: c.history, equipment: c.equipment, exerciseId: r.id, repRange: range });
     out.push({ ...ex.plan, exerciseId: r.id, trackKey: trackKeyOf(r.id, range[0], range[1]), repMin: range[0], repMax: range[1], targets: t.targets, load: t.load, target: t, substituted: true, warmup: warmupFor(r, t.load, ex.plan.role, c.equipment, true), notes: [`Ersatz für ${label(current)}`] });
   }
-  return out;
+  if (!opts.anyEquipment) return out;
+  const extra: PlannedExercise[] = [];
+  for (const r of EXERCISES) {
+    if (r.id === current.id || out.some((o) => o.exerciseId === r.id) || hasEquipment(r, c.equipment.items)) continue;
+    if (!r.primary.some((m) => current.primary.includes(m))) continue;
+    if (r.category !== current.category && !(r.category === 'compound' && current.category === 'compound')) continue;
+    const range: [number, number] = r.defaultRepRange ?? [ex.plan.repMin, ex.plan.repMax];
+    const pr = { exerciseId: r.id, sets: ex.plan.sets, minSets: ex.plan.minSets, repMin: range[0], repMax: range[1], restSec: ex.plan.restSec, role: ex.plan.role, priority: ex.plan.priority, intent: ex.plan.intent };
+    const t = nextTarget({ prescription: pr, history: c.history, equipment: c.equipment, exerciseId: r.id, repRange: range });
+    extra.push({ ...ex.plan, exerciseId: r.id, trackKey: trackKeyOf(r.id, range[0], range[1]), repMin: range[0], repMax: range[1], targets: t.targets, load: t.load, target: t, substituted: true, warmup: [], notes: [`Ersatz für ${label(current)}`, 'Equipment nicht im Profil'] });
+  }
+  return [...out, ...extra.slice(0, 8)];
 }
 
 export function replaceExercise(s: WorkoutState, replacement: PlannedExercise, c: ActionCtx, index = s.current): WorkoutEvent[] {

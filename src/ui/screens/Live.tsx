@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { getExercise } from '../../engine/library';
 import { label, type PlannedExercise } from '../../engine/planner';
@@ -155,7 +156,20 @@ function SetView({ w }: { w: WorkoutState }) {
         <div class="target">
           <div>
             <div class="label">Gewicht</div>
-            <div class="big-num">{exercise.loadType === 'bodyweight' ? 'KG' : ex.load == null ? '?' : formatLoad(exercise.loadType, ex.load).replace(' kg', '')}</div>
+            <button
+              class="ghost big-num"
+              style="border:0;padding:0;min-height:0;width:100%"
+              aria-label="Gewicht direkt eingeben"
+              disabled={exercise.loadType === 'bodyweight'}
+              onClick={() => {
+                const v = prompt(`Gewicht in kg${exercise.loadType === 'perHand' ? ' (pro Hand)' : exercise.loadType === 'added' ? ' (Zusatzgewicht)' : ''}`, ex.load == null ? '' : String(ex.load).replace('.', ','));
+                if (v == null) return;
+                const n = Number(v.replace(',', '.'));
+                if (Number.isFinite(n) && n >= 0 && n <= 500) void commit(A.changeLoad(w, { absolute: n }, actionCtx()));
+              }}
+            >
+              {exercise.loadType === 'bodyweight' ? 'KG' : ex.load == null ? '?' : formatLoad(exercise.loadType, ex.load).replace(' kg', '')}
+            </button>
             {exercise.loadType !== 'bodyweight' && (
               <div class="row" style="justify-content:center;margin-top:6px">
                 <button aria-label="Gewicht verringern" onClick={() => commit(A.changeLoad(w, { delta: -step }, actionCtx()))}>
@@ -383,7 +397,7 @@ function ActionSheet({ w, onClose, onReplace }: { w: WorkoutState; onClose: () =
 }
 
 function ReplaceSheet({ w, onClose }: { w: WorkoutState; onClose: () => void }) {
-  const opts: PlannedExercise[] = A.replacementOptions(w, actionCtx());
+  const opts: PlannedExercise[] = A.replacementOptions(w, actionCtx(), w.current, { anyEquipment: true });
   return (
     <div class="sheet-bg" onClick={onClose}>
       <div class="sheet stack" onClick={(e) => e.stopPropagation()}>
@@ -391,10 +405,14 @@ function ReplaceSheet({ w, onClose }: { w: WorkoutState; onClose: () => void }) 
           <h2 style="margin:0">Übung ersetzen</h2>
           <button onClick={onClose}>Abbrechen</button>
         </div>
-        {opts.length === 0 && <p class="muted">Keine passende Alternative mit dem aktuellen Equipment.</p>}
-        {opts.map((o) => {
+        {opts.length === 0 && <p class="muted">Keine passende Alternative gefunden.</p>}
+        {opts.map((o, i) => {
           const e = getExercise(o.exerciseId);
+          const off = o.notes.includes('Equipment nicht im Profil');
+          const firstOff = off && !opts[i - 1]?.notes.includes('Equipment nicht im Profil');
           return (
+            <Fragment key={o.exerciseId}>
+            {firstOff && <h3>Weitere – Equipment nicht erfasst (z. B. behelfsmässig)</h3>}
             <button
               key={o.exerciseId}
               style="text-align:left"
@@ -409,6 +427,7 @@ function ReplaceSheet({ w, onClose }: { w: WorkoutState; onClose: () => void }) 
                 {o.targets.join('/')} · {o.target.message}
               </div>
             </button>
+            </Fragment>
           );
         })}
       </div>

@@ -73,7 +73,8 @@ function enqueue<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * Status einer beendeten Einheit an die tatsächlich gespeicherten Sätze anpassen (inkl. nachgetragener).
- * Nur nach oben: abgebrochen → Teiltraining, Kernbelastung nicht erreicht → erreicht. Nie zurück.
+ * Basis ist der Stand laut Ereignisprotokoll; Nachträge heben ihn an (abgebrochen → Teiltraining,
+ * Kernbelastung erreicht), aber nie unter diese Basis.
  */
 function reconcileFinished(rec: SessionRecord, sets: SetRecord[]): SessionRecord {
   if (rec.status !== 'completed' && rec.status !== 'partial' && rec.status !== 'abandoned') return rec;
@@ -81,6 +82,27 @@ function reconcileFinished(rec: SessionRecord, sets: SetRecord[]): SessionRecord
   const status = rec.status === 'abandoned' && hasWork ? 'partial' : rec.status;
   const core = rec.coreCompleted || (hasWork && coreCompleted(rec, sets));
   return status === rec.status && core === rec.coreCompleted ? rec : { ...rec, status, coreCompleted: core, endedAt: rec.endedAt ?? rec.startedAt };
+}
+
+/**
+ * Status und Kernbelastung einer beendeten Einheit neu bestimmen, z. B. nach Nachtragen oder Löschen.
+ * Basis: Zustand aus dem Ereignisprotokoll; ohne Ereignisse (Import) der gespeicherte Status, Kernbelastung aus den Sätzen.
+ * Muss innerhalb einer Transaktion über events, sessions und sets laufen.
+ */
+async function refreshFinishedStatus(sessionId: string): Promise<void> {
+  const d = db();
+  const rec = await d.sessions.get(sessionId);
+  if (!rec) return;
+  const rows = await d.events.where('sessionId').equals(sessionId).toArray();
+  rows.sort((a, b) => a.seq - b.seq);
+  let st: WorkoutState | null = null;
+  for (const r of rows) st = reduce(st, r.event);
+  const base: SessionRecord = st ? toSessionRecord(st) : { ...rec, coreCompleted: false };
+  const sets = await d.sets.where('sessionId').equals(sessionId).toArray();
+  const next = reconcileFinished(base, sets);
+  if (next.status !== rec.status || next.coreCompleted !== rec.coreCompleted) {
+    await d.sessions.put({ ...rec, status: next.status, coreCompleted: next.coreCompleted, endedAt: rec.endedAt ?? next.endedAt });
+  }
 }
 
 async function materialize(st: WorkoutState, before: WorkoutState | null): Promise<void> {
@@ -197,7 +219,7 @@ export async function addHistoricSet(input: HistoricSetInput & { id: string }): 
 export function addHistoricSets(input: HistoricSetInput, ids: string[]): Promise<SetRecord[]> {
   return enqueue(() => {
     const d = db();
-    return d.transaction('rw', [d.sets, d.sessions, d.bodyweight], async () => {
+    return d.transaction('rw', [d.sets, d.sessions, d.bodyweight, d.events], async () => {
       const session = await d.sessions.get(input.sessionId);
       if (!session) throw new Error('Einheit nicht gefunden');
       const sessionSets = await d.sets.where('sessionId').equals(input.sessionId).toArray();
@@ -225,17 +247,22 @@ export function addHistoricSets(input: HistoricSetInput, ids: string[]): Promise
         timestamp: lastTs + 60_000 * (i + 1), source: 'manual', quality: 'measured', flags: [], note: 'nachgetragen',
       }));
       await d.sets.bulkAdd(added);
-      const next = reconcileFinished(session, [...sessionSets, ...added]);
-      if (next !== session) await d.sessions.put(next);
+      await refreshFinishedStatus(input.sessionId);
       return added;
     });
   });
 }
 
-export async function deleteHistoricSet(id: string): Promise<void> {
-  await db().transaction('rw', db().sets, async () => {
-    const children = await db().sets.filter((s) => s.parentSetId === id).primaryKeys();
-    await db().sets.bulkDelete([id, ...children]);
+/** Historischen Satz löschen (mit Dropsätzen); Status und Kernbelastung der Einheit werden nachgeführt. */
+export function deleteHistoricSet(id: string): Promise<void> {
+  return enqueue(async () => {
+    const d = db();
+    await d.transaction('rw', [d.sets, d.sessions, d.events], async () => {
+      const set = await d.sets.get(id);
+      const children = await d.sets.filter((s) => s.parentSetId === id).primaryKeys();
+      await d.sets.bulkDelete([id, ...children]);
+      if (set) await refreshFinishedStatus(set.sessionId);
+    });
   });
 }
 export async function deleteSession(id: string): Promise<void> {

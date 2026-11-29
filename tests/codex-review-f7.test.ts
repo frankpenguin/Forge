@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, it } from 'vitest';
 import { ForgeDB, setDb } from '../src/data/db';
-import { addBodyweight, addHistoricSets, dispatch, loadHistory, saveEquipment, saveProfile } from '../src/data/repo';
+import { addBodyweight, addHistoricSets, deleteHistoricSet, dispatch, loadHistory, saveEquipment, saveProfile } from '../src/data/repo';
 import { sessionRecap } from '../src/engine/recap';
 import { emptyHistory } from '../src/engine/history';
 import { trackKeyOf } from '../src/engine/library';
@@ -81,6 +81,22 @@ it('Codex 3c: Status wird nie zurückgestuft, auch nicht durch spätere Ereignis
   await dispatch(s, [{ id: uid(), sessionId: 'S3c', at: T0 + 4_000_000, type: 'SET_CORRECTED', setId: original.id, patch: { reps: 5 } }]);
   const rec = (await loadHistory()).sessions.find((x) => x.id === 'S3c')!;
   expect(rec.coreCompleted).toBe(true);
+});
+
+it('Codex 3d (Nachprüfung): Löschen eines Nachtrags nimmt die Kernbelastung wieder zurück', async () => {
+  await finishedPushA('S3d', 1);
+  await addHistoricSets({ sessionId: 'S3d', exerciseId: 'bench_press', reps: 4, seconds: null, load: 75, rir: null }, ['z1', 'z2']);
+  expect((await loadHistory()).sessions.find((x) => x.id === 'S3d')!.coreCompleted).toBe(true);
+  await deleteHistoricSet('z2');
+  expect((await loadHistory()).sessions.find((x) => x.id === 'S3d')!.coreCompleted).toBe(false);
+});
+
+it('Codex 3e (Nachprüfung): Einziger Nachtrag gelöscht → Einheit wieder «ohne Sätze beendet»', async () => {
+  await finishedPushA('S3e', 0);
+  await addHistoricSets({ sessionId: 'S3e', ...curls }, ['y1']);
+  expect((await loadHistory()).sessions.find((x) => x.id === 'S3e')!.status).toBe('partial');
+  await deleteHistoricSet('y1');
+  expect((await loadHistory()).sessions.find((x) => x.id === 'S3e')!.status).toBe('abandoned');
 });
 
 it('Codex 4a: Nachgetragener Satz nimmt das Körpergewicht der Einheit, nicht die neueste Messung', async () => {

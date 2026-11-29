@@ -7,6 +7,7 @@ Laufende Liste. Status: offen · in Arbeit · behoben (Gerätetest ausstehend) �
 | F1 | 29.11.2026 | Musik (Spotify o. Ä.) geht aus, wenn FORGE im Vordergrund ist, vor allem bei Sprachausgabe, manchmal auch ohne. | a) Beim ersten Tippen wurde eine stumme Sprachausgabe zum «Aufwärmen» abgespielt, die iOS-Musik stoppt. b) Safari-Sprachausgabe dämpft oder pausiert andere Musik (WebKit-Bugs 278598, 218815). c) Audio-Session war nicht als «mischbar» deklariert. | Stumme Sprachausgabe entfernt. Audio-Session auf `ambient` (Töne mischen sich mit Musik, ab iOS 16.4). Sprachausgabe standardmässig **aus**, Signaltöne einzeln abschaltbar. Endgültige Lösung nur nativ: `AVAudioSession` mit `.mixWithOthers` bzw. `.duckOthers` (Musik kurz leiser statt Stopp). | behoben (Gerätetest ausstehend) |
 | F2 | 29.11.2026 | Interface noch zu komplex. | Prototyp zeigt viele Informationen und Optionen gleichzeitig. | Eigener Überarbeitungsschritt (später): weniger pro Screen, Fokus auf Gewicht/Ziel/Timer, Optionen ausblenden. | offen (bewusst später) |
 | F3 | 29.11.2026 | Klarere Trennung: **Trainieren** (App sagt nur, was jetzt zu tun ist und wie viel) vs. **Planen/Einstellungen** (aktuelles Training prüfen, Übungen und Gewichte anpassen, Plan der nächsten Wochen sehen und ändern, Ziele und Soll-Progression vor Augen). | Prototyp mischt Ausführung und Konfiguration auf denselben Screens. | Konzept vor Umsetzung (siehe unten). Zusammen mit F2 angehen. | offen (Konzept) |
+| F4 | 29.11.2026 | Training als **Sequenz** denken: jeweils nur der aktuelle Satz im Fokus (z. B. «Übung 3/5 · Satz 1/3 · Australian Pull-ups», Gewicht und Ziel gross), statt alles auf einem Screen. Bug: Beim Wechsel zur neuen Übung stand noch die Meldung zum letzten Satz der Vorübung («… mit 55 Kilo erfasst»). | Ein Screen für alles; Coach-Meldung war nicht an die Übung gebunden. | Bug behoben: Meldung erscheint nur noch bei ihrer Übung. Sequenz-Ansicht (Satz → Pause → nächster Satz → Übungswechsel als eigene Schritte) ins Konzept F2/F3 aufgenommen. | Bug behoben (Gerätetest ausstehend) · Konzept offen |
 
 ## Gerätetest zu F1
 1. Spotify/Apple Music starten, FORGE öffnen, Training starten, einen Satz antippen. **Musik muss weiterlaufen.**
@@ -15,6 +16,13 @@ Laufende Liste. Status: offen · in Arbeit · behoben (Gerätetest ausstehend) �
 Ergebnis von 3 entscheidet mit, ob die native App (Stufe 2) vorgezogen wird.
 
 ## Konzeptskizze zu F2/F3 (noch nicht entschieden)
+
+**Training als Sequenz (F4):** Jeder Schritt ist ein eigener, ruhiger Screen:
+1. **Satz:** Übung, Satz x/y, Gewicht, Ziel – Wiederholungen antippen.
+2. **Pause:** grosser Timer, darunter nur «nächster Satz: Gewicht × Ziel».
+3. **Übungswechsel:** kurze Zwischenkarte «Als Nächstes: Australian Pull-ups, 3 × 10–15», ggf. Aufwärmsätze.
+4. **Abschluss.**
+Rückmeldungen des Coachs erscheinen kurz im Übergang und verschwinden dann.
 
 **Zwei klar getrennte Bereiche:**
 

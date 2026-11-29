@@ -119,6 +119,9 @@ function SetView({ w }: { w: WorkoutState }) {
   const chipVals = exercise.measure === 'seconds' ? [target - 15, target - 5, target, target + 10, target + 20].filter((x) => x > 0) : Array.from({ length: 6 }, (_, i) => target - 3 + i).filter((x) => x >= 0);
   const nextEx = w.exercises.find((x, i) => i > idx && x.status === 'pending');
   const drops = w.sets.filter((x) => x.type === 'drop' && x.exerciseIndex === idx);
+  // Coach-Meldung nur zeigen, wenn sie zur aktuellen Übung gehört (nicht die des letzten Satzes der Vorübung)
+  const lastAny = [...w.sets].sort((a2, b2) => b2.timestamp - a2.timestamp)[0];
+  const lastBelongsHere = !lastAny || lastAny.exerciseIndex === idx || (w.lastReasonCodes.includes('TIME_CUT_SETS') && done.length === 0);
 
   const log = (reps: number) => {
     unlockAudio();
@@ -207,7 +210,7 @@ function SetView({ w }: { w: WorkoutState }) {
         {exercise.cues.length > 0 && <p class="small muted">{exercise.cues.join(' · ')}</p>}
       </div>
 
-      {w.lastMessage && (
+      {w.lastMessage && lastBelongsHere && (
         <div class="coach">
           {w.lastMessage}
           {w.lastReasonCodes.length > 0 && <div class="small muted">{[...new Set(w.lastReasonCodes.map(reasonText))].slice(0, 2).join(' · ')}</div>}

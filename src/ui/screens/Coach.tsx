@@ -3,7 +3,7 @@ import type { EquipmentId, EquipmentProfile } from '../../engine/types';
 import { exportBackup, exportCsv, importBackup } from '../../data/backup';
 import * as repo from '../../data/repo';
 import { db } from '../../data/db';
-import { activeEquipment, dismissFinding, reloadData, setState, setVoiceOutput, toast, useStore, getState } from '../store';
+import { activeEquipment, dismissFinding, reloadData, setSounds, setState, setVoiceOutput, toast, useStore, getState } from '../store';
 import { fmtDate, reasonText } from '../format';
 import { wakeLockSupported } from '../audio';
 
@@ -217,8 +217,13 @@ export function Coach() {
       <h2>Einstellungen</h2>
       <div class="card">
         <label class="check">
+          <input type="checkbox" checked={s.soundsOn} onChange={() => setSounds(!s.soundsOn)} /> Signaltöne (Pausenende, EMOM)
+        </label>
+        <p class="small muted">Töne mischen sich mit deiner Musik, statt sie zu stoppen.</p>
+        <label class="check">
           <input type="checkbox" checked={s.voiceOutput} onChange={() => setVoiceOutput(!s.voiceOutput)} /> Gesprochene Coaching-Hinweise
         </label>
+        <p class="small muted">Standardmässig aus: iOS senkt oder pausiert Musik, solange gesprochen wird (Safari-Einschränkung). Mit einer nativen App lässt sich das lösen.</p>
         <p class="small muted">
           Display bleibt während des Trainings an: {wakeLockSupported() ? 'unterstützt' : 'nicht unterstützt (iOS ≥ 18.4 nötig)'}. Töne und Sprache funktionieren nur bei offener App; bei gesperrtem Display gibt es keine Signale.
         </p>

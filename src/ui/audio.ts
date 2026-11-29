@@ -3,12 +3,33 @@
  * iOS: Audio und Sprache funktionieren nur im Vordergrund und erst nach einer Nutzergeste.
  */
 let ctx: AudioContext | null = null;
+let soundsOn = true;
+
+/**
+ * Musik nicht unterbrechen: Audio-Session als "ambient" deklarieren (Safari ≥ 16.4).
+ * Töne der App mischen sich dann mit Spotify/Apple Music, statt sie zu stoppen.
+ * Hinweis: iOS-Sprachausgabe dämpft Musik trotzdem kurz (WebKit-Bug 278598).
+ */
+export function mixWithMusic(): void {
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = 'ambient';
+  } catch {
+    /* nicht unterstützt */
+  }
+}
+mixWithMusic();
+
+export function setSoundsOn(on: boolean): void {
+  soundsOn = on;
+}
 
 /** Muss in einem Tipp-Handler aufgerufen werden (iOS-Audiofreigabe). */
 export function unlockAudio(): void {
   try {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
+    if (!AC || !soundsOn) return;
+    mixWithMusic();
     if (!ctx) ctx = new AC();
     if (ctx.state === 'suspended') void ctx.resume();
     // stummer Puffer schaltet Audio auf iOS frei
@@ -17,20 +38,13 @@ export function unlockAudio(): void {
     s.buffer = b;
     s.connect(ctx.destination);
     s.start(0);
-    if ('speechSynthesis' in window && !spokeOnce) {
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      speechSynthesis.speak(u);
-      spokeOnce = true;
-    }
+    // Keine stumme Sprachausgabe zum "Aufwärmen" mehr: sie hat auf iOS laufende Musik gestoppt.
   } catch {
     /* ohne Ton weiter */
   }
 }
-let spokeOnce = false;
-
 export function beep(freq = 880, ms = 140, volume = 0.25): void {
-  if (!ctx || ctx.state !== 'running') return;
+  if (!soundsOn || !ctx || ctx.state !== 'running') return;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
   o.frequency.value = freq;
@@ -53,6 +67,7 @@ export function speak(text: string): void {
   if (!('speechSynthesis' in window) || !text) return;
   try {
     if (!voice) voice = pickVoice();
+    mixWithMusic();
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text.replace(/kg\b/g, 'Kilo').replace(/\+(\d)/g, 'plus $1'));
     u.lang = voice?.lang ?? 'de-DE';

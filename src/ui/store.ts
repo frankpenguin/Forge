@@ -13,7 +13,7 @@ import * as repo from '../data/repo';
 import type { WorkoutEvent, WorkoutState } from '../workout/machine';
 import { recomputeExercise, type ActionCtx } from '../workout/actions';
 import type { Command } from '../voice/parser';
-import { speak } from './audio';
+import { setSoundsOn, speak } from './audio';
 
 export type Tab = 'today' | 'training' | 'progress' | 'coach';
 
@@ -34,6 +34,7 @@ export interface AppState {
   findings: StrategyFinding[];
   dismissedFindings: string[];
   voiceOutput: boolean;
+  soundsOn: boolean;
   persisted: boolean | null;
   lastBackupAt: number | null;
   updateReady: boolean;
@@ -55,7 +56,8 @@ let state: AppState = {
   toast: null,
   findings: [],
   dismissedFindings: [],
-  voiceOutput: true,
+  voiceOutput: false,
+  soundsOn: true,
   persisted: null,
   lastBackupAt: null,
   updateReady: false,
@@ -101,10 +103,13 @@ export async function init(): Promise<void> {
       repo.loadHistory(),
       repo.loadEmomHistory(),
       repo.recoverActiveSession(),
-      repo.getMeta<boolean>('voiceOutput'),
+      repo.getMeta<boolean>('voiceOutput2'),
       repo.getMeta<number>('lastBackupAt'),
       repo.getMeta<string[]>('dismissedFindings'),
     ]);
+    const soundsOn = (await repo.getMeta<boolean>('soundsOn')) ?? true;
+    setSoundsOn(soundsOn);
+    setState({ soundsOn });
     const persisted = typeof navigator.storage?.persisted === 'function' ? await navigator.storage.persisted().catch(() => null) : null;
     setState({
       ready: true,
@@ -115,7 +120,7 @@ export async function init(): Promise<void> {
       emomHistory,
       workout,
       tab: workout ? 'training' : 'today',
-      voiceOutput: voiceOutput ?? true,
+      voiceOutput: voiceOutput ?? false,
       lastBackupAt: lastBackupAt ?? null,
       dismissedFindings: dismissed ?? [],
       persisted,
@@ -211,7 +216,13 @@ export async function startWorkout(plan: SessionPlan, readiness: number | null):
 
 export async function setVoiceOutput(v: boolean): Promise<void> {
   setState({ voiceOutput: v });
-  await repo.setMeta('voiceOutput', v);
+  await repo.setMeta('voiceOutput2', v);
+}
+
+export async function setSounds(v: boolean): Promise<void> {
+  setSoundsOn(v);
+  setState({ soundsOn: v });
+  await repo.setMeta('soundsOn', v);
 }
 
 export async function dismissFinding(key: string): Promise<void> {

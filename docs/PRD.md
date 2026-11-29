@@ -119,6 +119,7 @@ Eine Person: fortgeschrittener Kraftsportler, trainiert bevorzugt morgens, meist
 |---|---|---|
 | Diktat zu langsam oder zu fehleranfällig unter Belastung | < 90 % korrekt oder > 3 s im Feldtest | Phase 0 V1–V4, Feldtest |
 | Töne bei gesperrtem Display sind dir wichtig | dein Urteil nach 5 Einheiten | Phase 0 T3 |
+| Musik wird durch FORGE gestört (Feedback F1) | dein Urteil nach Gerätetest F1 | `docs/Feedback.md` |
 | Offline-Erinnerungen gewünscht | dein Urteil | — |
 | HealthKit (Schlaf, Puls, Gewicht) gewünscht | P2 | — |
 | iOS löscht den Speicher (`persist()` = false und Datenverlust) | 1 Vorfall | Phase 0 S2 |
@@ -640,6 +641,7 @@ Die App speichert Overrides und Datenqualität bereits, die Auswertung ist per C
 | Diktat ausser Atem ungenau | mittel | Logging langsamer | 1-Tipp-Erfassung ist gleichwertig; Rückfragen statt Fehlspeicherung; Hülle als Plan B |
 | iOS löscht Speicher | gering (regelmässige Nutzung) | hoch | `persist()`, Backup-Erinnerung, JSON-Export |
 | Keine Töne bei gesperrtem Display | sicher (Plattform) | Pausenende verpasst | Display wach halten; Hinweis in der App; Hülle |
+| Sprachausgabe dämpft/pausiert Musik (Feedback F1) | sicher (Safari) | störend im Training | Sprachausgabe standardmässig aus, Töne als `ambient` mischen; Hülle mit `AVAudioSession .duckOthers` löst es vollständig |
 | Dauer-Modell ungenau | mittel | Plan zu lang/kurz | Feldtest misst Abweichung; Konstanten justieren |
 | Konstanten nicht wissenschaftlich gegengeprüft | mittel | suboptimale Progression | Review durch Fachperson; konservative Werte; Overrides |
 | Web-Speech-Verhalten ändert sich mit iOS-Updates | mittel | gering (optional) | Diktat bleibt Hauptweg |

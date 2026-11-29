@@ -86,7 +86,7 @@ function reconcileFinished(rec: SessionRecord, sets: SetRecord[]): SessionRecord
 
 /**
  * Status und Kernbelastung einer beendeten Einheit neu bestimmen, z. B. nach Nachtragen oder Löschen.
- * Basis: Zustand aus dem Ereignisprotokoll; ohne Ereignisse (Import) der gespeicherte Status, Kernbelastung aus den Sätzen.
+ * Basis: Zustand aus dem Ereignisprotokoll, falls dort beendet; sonst der gespeicherte Status, Kernbelastung aus den Sätzen.
  * Muss innerhalb einer Transaktion über events, sessions und sets laufen.
  */
 async function refreshFinishedStatus(sessionId: string): Promise<void> {
@@ -97,7 +97,9 @@ async function refreshFinishedStatus(sessionId: string): Promise<void> {
   rows.sort((a, b) => a.seq - b.seq);
   let st: WorkoutState | null = null;
   for (const r of rows) st = reduce(st, r.event);
-  const base: SessionRecord = st ? toSessionRecord(st) : { ...rec, coreCompleted: false };
+  // Ohne Abschlussereignis (Import, oder nach Absturz automatisch abgeschlossen): gespeicherter Status, Kernbelastung aus den Sätzen.
+  const finishedByEvent = st != null && (st.status === 'completed' || st.status === 'partial' || st.status === 'abandoned');
+  const base: SessionRecord = finishedByEvent ? toSessionRecord(st!) : { ...rec, coreCompleted: false };
   const sets = await d.sets.where('sessionId').equals(sessionId).toArray();
   const next = reconcileFinished(base, sets);
   if (next.status !== rec.status || next.coreCompleted !== rec.coreCompleted) {

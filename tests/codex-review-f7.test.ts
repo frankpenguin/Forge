@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, it } from 'vitest';
 import { ForgeDB, setDb } from '../src/data/db';
-import { addBodyweight, addHistoricSets, deleteHistoricSet, dispatch, loadHistory, saveEquipment, saveProfile } from '../src/data/repo';
+import { addBodyweight, addHistoricSets, deleteHistoricSet, dispatch, loadHistory, recoverActiveSession, saveEquipment, saveProfile } from '../src/data/repo';
 import { sessionRecap } from '../src/engine/recap';
 import { emptyHistory } from '../src/engine/history';
 import { trackKeyOf } from '../src/engine/library';
@@ -97,6 +97,19 @@ it('Codex 3e (Nachprüfung): Einziger Nachtrag gelöscht → Einheit wieder «oh
   expect((await loadHistory()).sessions.find((x) => x.id === 'S3e')!.status).toBe('partial');
   await deleteHistoricSet('y1');
   expect((await loadHistory()).sessions.find((x) => x.id === 'S3e')!.status).toBe('abandoned');
+});
+
+it('Codex 3f (Nachprüfung): Nach Absturz automatisch abgeschlossene Einheit bleibt nach Nachtrag abgeschlossen', async () => {
+  const history = await loadHistory();
+  const plan = planSession({ now: T0, history, profile: PROFILE, equipment: HOME_GYM, minutes: 90, mode: 'auto', templateId: 'push_a' });
+  for (const [id, at] of [['old', T0], ['new', T0 + DAY]] as const) {
+    let s = (await dispatch(null, [{ id: uid(), sessionId: id, at, type: 'SESSION_STARTED', plan, equipmentProfileId: 'home', readiness: null }]))!;
+    s = (await dispatch(s, A.logSet(s, { reps: 4, source: 'manual' }, { now: at + 60_000, uid, bodyweightKg: 82, equipment: HOME_GYM, history })))!;
+  }
+  await recoverActiveSession(); // «old» wird ohne Abschlussereignis als Teiltraining geschlossen
+  expect((await loadHistory()).sessions.find((x) => x.id === 'old')!.status).toBe('partial');
+  await addHistoricSets({ sessionId: 'old', ...curls }, ['o1']);
+  expect((await loadHistory()).sessions.find((x) => x.id === 'old')!.status).toBe('partial');
 });
 
 it('Codex 4a: Nachgetragener Satz nimmt das Körpergewicht der Einheit, nicht die neueste Messung', async () => {
